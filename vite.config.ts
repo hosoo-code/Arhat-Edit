@@ -22,12 +22,17 @@ export default defineConfig({
     // breaks a build, the app just ships un-obfuscated (minified only) instead.
     obfuscatorPlugin({
       apply: "build",
+      // Never obfuscate the CV module: it's a tight per-pixel loop (W*H iterations per
+      // screenshot) and control-flow flattening / dead-code injection there is what made
+      // "card хайж байна" crawl. Everything else (UI, API glue) is cheap to obfuscate.
+      exclude: [/src\/cv\//],
       options: {
         compact: true,
-        controlFlowFlattening: true,
-        controlFlowFlatteningThreshold: 0.75,
-        deadCodeInjection: true,
-        deadCodeInjectionThreshold: 0.3,
+        // Flattening + dead code = huge runtime cost in hot loops; keep them off everywhere
+        // now (not just in cv/) so one heavy screenshot-processing loop elsewhere can't
+        // regress again. String-array renaming still hides names/strings cheaply.
+        controlFlowFlattening: false,
+        deadCodeInjection: false,
         stringArray: true,
         stringArrayEncoding: ["base64"],
         stringArrayThreshold: 0.75,

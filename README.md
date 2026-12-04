@@ -66,7 +66,7 @@ npm run dev -- --host 0.0.0.0     # http://localhost:5173
 Browser дээр ажилладаг кодыг **100% хуулбарлахаас сэргийлэх боломжгүй** (хэн ч DevTools нээж болно). Доорх нь хуулбарлахыг хэцүү, ашиггүй болгоно:
 
 1. **`requireOrigin()`** (`api/_lib/common.js`) — `ALLOWED_ORIGINS` env-д байгаагүй домайноос `/api/*`-д хандах хүсэлтийг 403-оор цуцална. Ингэснээр хэн нэгэн frontend-ийг хуулж өөр домайн дээр байршуулаад ч таны Supabase/Wire түлхүүрээр ажилладаг API-г ашиглаж чадахгүй. Production дээр `ALLOWED_ORIGINS=https://таны-домайн.мн` гэж заавал тохируулна.
-2. **Production build obfuscation** (`vite.config.ts`) — `vite-plugin-javascript-obfuscator` нь хувьсагчийн нэр, control-flow-ийг самууруулж, `npm i -D vite-plugin-javascript-obfuscator` хийсний дараа ажиллана. Source map унтраасан тул эх кодын маппинг гарахгүй.
+2. **Production build obfuscation** (`vite.config.ts`) — `vite-plugin-javascript-obfuscator` нь хувьсагчийн нэр, string-үүдийг самууруулж, `npm i -D vite-plugin-javascript-obfuscator` хийсний дараа ажиллана. Source map унтраасан тул эх кодын маппинг гарахгүй. `src/cv/` (Collection crop-ийн пиксел-тоолох алгоритм) **огт obfuscate хийгдэхгүй**, мөн `controlFlowFlattening`/`deadCodeInjection` бүх кодоор унтраасан — эдгээр нь crop detection-ийг маш удаан болгодог байсан тул арилгасан.
 3. **`LICENSE.md`** — эрх зөвшөөрөлгүй хуулбарлах, дахин байршуулахыг хориглосон эрх зүйн баримт (техникийн бус, хуулийн хамгаалалт).
 4. **VIP/төлбөрийн логик сервер дээр** (өөрчлөгдөөгүй, аль хэдийн зөв хийгдсэн) — frontend-ийг бүхэлд нь хуулаад ч Supabase service key, Wire API key байхгүй бол хэн ч өөрийгөө VIP болгож чадахгүй.
 
