@@ -1,8 +1,9 @@
-import { fail, getUser, sb } from "../_lib/common.js";
+import { fail, getUser, requireOrigin, sb } from "../_lib/common.js";
 
 // POST { email, days }  - days > 0 extends VIP, days = 0 revokes it. Only emails listed in ADMIN_EMAILS may call it.
 export default async function handler(req, res) {
   if (req.method !== "POST") return fail(res, 405, "POST only");
+  if (requireOrigin(req, res)) return;
   try {
     const user = await getUser(req);
     const admins = (process.env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);

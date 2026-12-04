@@ -1,4 +1,5 @@
 import { CATEGORY_LABEL, SLOT_COUNTS, type Category, type ProfileInfo, type Slots } from "./types";
+import { prepareSource } from "./resample";
 
 /** Lynx Edit-style showcase: one shared grid split into Profile / Collection / Favorite zones. */
 export const CANVAS_W = 1080;
@@ -194,7 +195,8 @@ export function drawTemplate(ctx: CanvasRenderingContext2D, o: DrawOptions) {
         const dw = iw * k;
         const dh = ih * k;
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(img, s.x + (s.w - dw) / 2, s.y + (s.h - dh) / 2, dw, dh);
+        const t = ctx.getTransform().a || 1;
+        ctx.drawImage(prepareSource(img, dw * t, dh * t), s.x + (s.w - dw) / 2, s.y + (s.h - dh) / 2, dw, dh);
       }
       ctx.restore();
       if (!o.forExport) { if (s.header) drawHeaderRemove(ctx, s); else drawRemoveControl(ctx, s.x, s.y, s.w); }

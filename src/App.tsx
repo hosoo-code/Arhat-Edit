@@ -25,7 +25,7 @@ function EditorPage({ auth }: { auth: AuthApi }) {
       <EditorView
         editor={editor}
         toast={toast}
-        account={auth.user ? { email: auth.user.email ?? "", vip: auth.premium, daysLeft: auth.daysLeft, free: auth.vipFree && !auth.paidPremium, onSignOut: () => { void auth.signOut().then(() => { window.location.href = "/"; }); } } : undefined}
+        account={auth.user ? { email: auth.user.email ?? "", vip: auth.premium, daysLeft: auth.daysLeft, free: auth.vipFree && !auth.paidPremium, token: auth.token, skinPrice: auth.skinPrice, skinCredits: auth.skinCredits, setSkinCredits: auth.setSkinCredits, onSignOut: () => { void auth.signOut().then(() => { window.location.href = "/"; }); } } : undefined}
       />
       {toastState && (
         <div

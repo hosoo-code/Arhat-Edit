@@ -1,6 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useState } from "react";
-import { DEFAULT_PLAN, type Plan } from "../lib/plans";
+import { DEFAULT_PLAN, DEFAULT_SKIN_PRICE, type Plan } from "../lib/plans";
 import { supabase } from "../lib/supabase";
 
 const ADMINS = ((import.meta.env.VITE_ADMIN_EMAILS as string | undefined) ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -13,20 +13,26 @@ export function useAuth() {
   const [ready, setReady] = useState(!supabase);
   const [plan, setPlan] = useState<Plan>(DEFAULT_PLAN);
   const [vipFree, setVipFree] = useState(false);
+  const [skinPrice, setSkinPrice] = useState(DEFAULT_SKIN_PRICE);
+  const [skinCredits, setSkinCredits] = useState(0);
 
   const loadSettings = useCallback(async () => {
     if (!supabase) return;
-    const { data } = await supabase.from("settings").select("vip_price,vip_days,vip_free").eq("id", 1).maybeSingle();
+    // "*" so an older settings table (without skin_price) still loads
+    const { data } = await supabase.from("settings").select("*").eq("id", 1).maybeSingle();
     if (data) {
       setPlan({ ...DEFAULT_PLAN, amount: Number(data.vip_price), days: Number(data.vip_days) });
       setVipFree(!!data.vip_free);
+      const sp = Number(data.skin_price);
+      setSkinPrice(Number.isInteger(sp) && sp > 0 ? sp : DEFAULT_SKIN_PRICE);
     }
   }, []);
 
   const loadProfile = useCallback(async (uid: string) => {
     if (!supabase) return;
-    const { data } = await supabase.from("profiles").select("premium_until").eq("id", uid).maybeSingle();
+    const { data } = await supabase.from("profiles").select("*").eq("id", uid).maybeSingle();
     setPremiumUntil((data?.premium_until as string | null) ?? null);
+    setSkinCredits(Number(data?.skin_credits) || 0);
   }, []);
 
   useEffect(() => {
@@ -43,7 +49,7 @@ export function useAuth() {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       // do not await supabase calls inside this callback (can dead-lock the client)
-      setTimeout(() => { if (next) void loadProfile(next.user.id); else setPremiumUntil(null); }, 0);
+      setTimeout(() => { if (next) void loadProfile(next.user.id); else { setPremiumUntil(null); setSkinCredits(0); } }, 0);
     });
     return () => { alive = false; sub.subscription.unsubscribe(); };
   }, [loadProfile, loadSettings]);
@@ -77,6 +83,9 @@ export function useAuth() {
     paidPremium,
     vipFree,
     plan,
+    skinPrice,
+    skinCredits,
+    setSkinCredits,
     premiumUntil,
     daysLeft,
     signUp,

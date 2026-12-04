@@ -17,9 +17,13 @@ export interface Img {
   height: number;
 }
 
+export type CropPlatform = "android" | "ios";
+
 export interface DetectOptions {
   /** 0 = conservative, 1 = balanced, 2 = aggressive */
   sensitivity: number;
+  /** Selects platform-specific Collection screenshot geometry. */
+  platform?: CropPlatform;
 }
 
 export type EngineName = "opencv" | "builtin";

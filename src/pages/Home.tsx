@@ -50,7 +50,7 @@ export default function Home({ auth }: { auth: AuthApi }) {
         <section className={card}>
           <h2 className="text-xl font-black">VIP эрх 👑</h2>
           <p className="mt-1 text-3xl font-black">{auth.vipFree ? "Үнэгүй 🎉" : formatMNT(auth.plan.amount)}</p>
-          <p className="mt-1 text-sm text-[#777181]">{auth.user ? `Row size 35 хүртэл, 3×–6× өндөр чанартай хадгалалт.` : "VIP эрхээ авахын тулд эхлээд нэвтэрнэ үү."}</p>
+          <p className="mt-1 text-sm text-[#777181]">{auth.user ? `Skin бүр үнэгүй хадгалах, 3×–6× өндөр чанартай хадгалалт, авто crop.` : "VIP эрхээ авахын тулд эхлээд нэвтэрнэ үү."}</p>
           {auth.vipFree
             ? <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-center text-sm font-extrabold text-emerald-700">VIP боломжууд одоогоор бүгдэд үнэгүй</p>
             : <a href="/payment" className="mt-4 block min-h-12 rounded-xl border-[3px] border-[#19171f] bg-[#12bd88] px-4 py-3 text-center font-extrabold text-[#073d30]">VIP эрх авах</a>}

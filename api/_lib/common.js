@@ -7,6 +7,26 @@ export function fail(res, code, message) {
   res.status(code).json({ error: message });
 }
 
+/**
+ * Anti-clone guard: rejects requests whose Origin/Referer isn't your own site.
+ * This does NOT stop someone from copying the source code - it stops a copy that
+ * is hosted on another domain from piggy-backing on YOUR live API (your Supabase
+ * service key, your Wire/QPay account, your money). Set ALLOWED_ORIGINS in env
+ * (comma-separated, e.g. "https://arhatedit.mn,https://www.arhatedit.mn").
+ * Call this first thing in any handler that touches payments, credits or admin data.
+ */
+export function requireOrigin(req, res) {
+  const allowed = (env.ALLOWED_ORIGINS || env.SITE_URL || "")
+    .split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
+  if (!allowed.length) return false; // not configured -> don't break local/dev; set ALLOWED_ORIGINS in prod
+  const origin = (req.headers.origin || "").replace(/\/$/, "");
+  const referer = req.headers.referer || "";
+  const ok = (origin && allowed.includes(origin)) || allowed.some((a) => referer.startsWith(a));
+  if (ok) return false;
+  fail(res, 403, "Энэ домайноос хандах эрхгүй");
+  return true; // caller must `if (requireOrigin(req, res)) return;`
+}
+
 export function requireConfig() {
   const missing = ["SUPABASE_SERVICE_ROLE_KEY", "WIRE_API_KEY"].filter((k) => !env[k]);
   if (!SB_URL()) missing.push("SUPABASE_URL");
@@ -120,6 +140,11 @@ export async function settleIfPaid(payment) {
     prefer: "return=representation",
   });
   if (!updated || !updated.length) return true;
+
+  if (payment.kind === "skins") {
+    await sb("rpc/add_skin_credits", { method: "POST", body: { uid: payment.user_id, n: payment.skins } });
+    return true;
+  }
 
   const rows = await sb(`profiles?id=eq.${payment.user_id}&select=premium_until`);
   const current = rows && rows[0] && rows[0].premium_until ? Date.parse(rows[0].premium_until) : 0;

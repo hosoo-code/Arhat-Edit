@@ -79,6 +79,41 @@ export async function cropBitmap(bmp: ImageBitmap, rect: Rect): Promise<CropOut>
   return { blob, hash, w: r.w, h: r.h };
 }
 
+/** Auto-cropped cards all share this proportion (height / width) so every skin looks identical. */
+export const CARD_OUT_W = 400;
+export const CARD_OUT_H = 648;
+export const CARD_RATIO = CARD_OUT_H / CARD_OUT_W;
+
+/**
+ * Crops one card from the screenshot WITHOUT changing its pixel density: the output keeps the
+ * screenshot's own resolution (no shrink to a fixed 400x648, no up-scaling), as lossless PNG.
+ * Only the card proportion is normalised - a few percent off is stretched by that few percent,
+ * more than that is trimmed - and the single final down-scale happens when the showcase is exported.
+ * Pass outW/outH only if a specific size is really needed.
+ */
+export async function cropBitmapFixed(bmp: ImageBitmap, rect: Rect, outW?: number, outH?: number): Promise<CropOut> {
+  let r = clampRect(rect, bmp.width, bmp.height, 2);
+  const target = CARD_RATIO, ratio = r.h / r.w;
+  if (ratio > target * 1.06) { const nh = Math.round(r.w * target); r = { ...r, y: r.y + (r.h - nh), h: nh }; }
+  else if (ratio < target / 1.06) { const nw = Math.round(r.h / target); r = { ...r, x: r.x + Math.round((r.w - nw) / 2), w: nw }; }
+  // native resolution: width stays as cropped, height follows the card ratio (<= 6% stretch)
+  const w = outW ?? r.w;
+  const h = outH ?? Math.max(1, Math.round(r.w * target));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, w, h);
+  const hash = dHash(canvas);
+  const blob = await new Promise<Blob>((res, rej) =>
+    canvas.toBlob((b) => (b ? res(b) : rej(new Error("PNG encode failed"))), "image/png"),
+  );
+  canvas.width = canvas.height = 0;
+  return { blob, hash, w, h };
+}
+
 /** 64-bit difference hash (9x8 luminance gradient) returned as a 64 char bit string. */
 export function dHash(src: CanvasImageSource): string {
   const c = document.createElement("canvas");

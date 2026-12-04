@@ -62,3 +62,27 @@ insert into public.settings (id) values (1) on conflict (id) do nothing;
 alter table public.settings enable row level security;
 drop policy if exists "read settings" on public.settings;
 create policy "read settings" on public.settings for select using (true);
+
+-- ===== Pay-per-skin (free users): skin credits =====
+alter table public.profiles add column if not exists skin_credits integer not null default 0;
+alter table public.payments add column if not exists kind text not null default 'vip';   -- 'vip' | 'skins'
+alter table public.payments add column if not exists skins integer not null default 0;
+alter table public.settings add column if not exists skin_price int not null default 100;
+
+-- atomic add / spend. Only the server (service role) may call them.
+create or replace function public.add_skin_credits(uid uuid, n integer) returns integer
+language sql security definer set search_path = public as $$
+  update public.profiles set skin_credits = skin_credits + n where id = uid returning skin_credits;
+$$;
+
+-- returns the new balance, or NULL when the balance is too small (nothing is deducted)
+create or replace function public.consume_skin_credits(uid uuid, n integer) returns integer
+language sql security definer set search_path = public as $$
+  update public.profiles set skin_credits = skin_credits - n
+  where id = uid and skin_credits >= n and n > 0 returning skin_credits;
+$$;
+
+revoke execute on function public.add_skin_credits(uuid, integer) from public, anon, authenticated;
+revoke execute on function public.consume_skin_credits(uuid, integer) from public, anon, authenticated;
+grant execute on function public.add_skin_credits(uuid, integer) to service_role;
+grant execute on function public.consume_skin_credits(uuid, integer) to service_role;

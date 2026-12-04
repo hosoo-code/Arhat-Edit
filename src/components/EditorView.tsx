@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { downloadBlob } from "../lib/image";
-import { FREE_MAX_ROW, FREE_MAX_SCALE, MAX_ROW } from "../lib/plans";
+import { detectCards } from "../cv/detect";
+import { cropBitmapFixed, decodeBitmap, downloadBlob, idle, isSupportedImage } from "../lib/image";
+import type { NewSkin } from "../state/useEditor";
+import type { CropPlatform } from "../cv/types";
+import { FREE_MAX_ROW, FREE_MAX_SCALE, MAX_ROW, formatMNT } from "../lib/plans";
 import { CANVAS_W, computeLayout, drawTemplate, removeBadge, visibleCounts } from "../lib/template";
 import { CATEGORIES, CATEGORY_LABEL, SECTIONS, SLOT_COUNTS, type Category } from "../lib/types";
 import type { EditorApi } from "../state/useEditor";
@@ -8,12 +11,22 @@ import type { EditorApi } from "../state/useEditor";
 interface Props {
   editor: EditorApi;
   toast: (msg: string, kind?: "ok" | "warn" | "err") => void;
-  account?: { email: string; vip: boolean; daysLeft: number; free?: boolean; onSignOut: () => void };
+  account?: {
+    email: string; vip: boolean; daysLeft: number; free?: boolean; onSignOut: () => void;
+    /** pay-per-skin (free plan): 100₮ per skin, paid by QPay through Wire */
+    token?: string | null; skinPrice: number; skinCredits: number; setSkinCredits: (n: number) => void;
+  };
 }
+
+const PAID_KEY = "arhat-paid-skins-v1";
+/** hashes of skins this browser already paid for, so re-saving the same skins is not charged twice */
+const loadPaid = (): Set<string> => { try { return new Set(JSON.parse(localStorage.getItem(PAID_KEY) || "[]") as string[]); } catch { return new Set(); } };
+const storePaid = (s: Set<string>) => { try { localStorage.setItem(PAID_KEY, JSON.stringify([...s].slice(-5000))); } catch { /* ignore */ } };
 
 export default function EditorView({ editor, toast, account }: Props) {
   const { slots, skins, info, fit, selected } = editor;
   const vip = account ? account.vip : true; // no account object = local dev mode, everything unlocked
+  const VIP_CROP_MSG = "Авто crop нь VIP 👑 эрхтэй хэрэглэгчдэд нээлттэй";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const images = useRef(new Map<string, HTMLImageElement>());
   const [version, setVersion] = useState(0);
@@ -22,10 +35,15 @@ export default function EditorView({ editor, toast, account }: Props) {
   const [rowSize, setRowSize] = useState(10);
   const [scale, setScale] = useState<number>(account && !account.vip ? FREE_MAX_SCALE : 4);
   const [saving, setSaving] = useState(false);
+  const [payAsk, setPayAsk] = useState<{ unpaid: number; missing: number } | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
   const [activeCategory, setActiveCategory] = useState<Category>("profile");
   const layout = computeLayout(rowSize, visibleCounts(slots, true));
   const startSlot = useRef<number | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const autoRef = useRef<HTMLInputElement>(null);
+  const [autoBusy, setAutoBusy] = useState<string | null>(null);
+  const [cropPlatform, setCropPlatform] = useState<CropPlatform>("android");
   const [skinOpen, setSkinOpen] = useState(false);
   const [skinQuery, setSkinQuery] = useState("");
   const [skinResults, setSkinResults] = useState<{ name: string; image: string }[]>([]);
@@ -141,7 +159,7 @@ export default function EditorView({ editor, toast, account }: Props) {
 
   const addFilesToCategory = async (category: Category, files: FileList | File[] | null) => {
     if (!files || !files.length) return;
-    const accepted = Array.from(files).filter((file) => /image\/(png|jpeg|webp)/i.test(file.type));
+    let accepted = Array.from(files).filter((file) => /image\/(png|jpeg|webp)/i.test(file.type));
     if (SLOT_COUNTS[category] === 1) {
       // Profile / Collection / Favorite hold a single big photo: the new one replaces the old
       const file = accepted[accepted.length - 1];
@@ -151,6 +169,25 @@ export default function EditorView({ editor, toast, account }: Props) {
       return;
     }
     if (!accepted.length) { toast("Choose JPG, PNG or WEBP images", "warn"); return; }
+    if (category === "skin" && vip) {
+      // collection screenshots (2+ cards found) are auto-cropped even when added through the normal upload
+      const shots: File[] = [];
+      const plain: File[] = [];
+      setAutoBusy("Screenshot шалгаж байна…");
+      for (const file of accepted) {
+        let bmp: ImageBitmap | null = null;
+        try {
+          bmp = await decodeBitmap(file);
+          const res = await detectCards(bmp, { sensitivity: 1, platform: cropPlatform });
+          (res.boxes.length >= 2 || (res.boxes.length === 1 && res.boxes[0].w < bmp.width * 0.9) ? shots : plain).push(file);
+        } catch { plain.push(file); }
+        finally { bmp?.close(); }
+      }
+      setAutoBusy(null);
+      if (shots.length) await autoCropShots(shots);
+      accepted = plain;
+      if (!accepted.length) return;
+    }
     // Track newly occupied positions locally because React props update after each commit.
     const occupied = [...slots[category]];
     let added = 0;
@@ -173,6 +210,43 @@ export default function EditorView({ editor, toast, account }: Props) {
     if (added) toast(`${added} photo${added === 1 ? "" : "s"} added to ${CATEGORY_LABEL[category]}`);
     if (full) toast(`${full} photo${full === 1 ? "" : "s"} could not fit: ${CATEGORY_LABEL[category]} is full`, "warn");
     if (failed) toast(`${failed} image${failed === 1 ? "" : "s"} could not be read`, "err");
+  };
+
+  /** Auto crop is a VIP feature: free accounts are told so instead of opening the file picker. */
+  const openAutoCrop = () => { if (!vip) { toast(VIP_CROP_MSG, "warn"); return; } autoRef.current?.click(); };
+
+  /** Collection screenshot(s) -> detect every skin card, crop it, and drop it straight into the next free skin cell. */
+  const autoCropShots = async (files: FileList | File[] | null) => {
+    if (!files || !files.length || autoBusy) return;
+    if (!vip) { toast(VIP_CROP_MSG, "warn"); return; }
+    const shots = Array.from(files).filter(isSupportedImage);
+    if (!shots.length) { toast("Choose JPG, PNG or WEBP images", "warn"); return; }
+    let placed = 0, dups = 0, full = 0, empty = 0, failed = 0;
+    for (let i = 0; i < shots.length; i++) {
+      setAutoBusy(`Screenshot ${i + 1}/${shots.length} — card хайж байна…`);
+      let bmp: ImageBitmap | null = null;
+      try {
+        bmp = await decodeBitmap(shots[i]);
+        const res = await detectCards(bmp, { sensitivity: 1, platform: cropPlatform });
+        if (!res.boxes.length) { empty++; continue; }
+        const items: NewSkin[] = [];
+        for (let k = 0; k < res.boxes.length; k++) {
+          setAutoBusy(`Screenshot ${i + 1}/${shots.length} — crop ${k + 1}/${res.boxes.length}`);
+          items.push({ ...(await cropBitmapFixed(bmp, res.boxes[k])), source: `${shots[i].name}#${k + 1}` });
+          await idle();
+        }
+        const rep = editor.addSkins(items, "skin", false);
+        placed += rep.placed; dups += rep.duplicates; full += rep.full;
+      } catch { failed++; }
+      finally { bmp?.close(); }
+    }
+    setAutoBusy(null);
+    if (placed) toast(`${placed} skin автоматаар crop хийгдэж орлоо${dups ? ` · ${dups} давхардсан алгассан` : ""}`);
+    if (full) toast(`${full} skin багтсангүй (Skin мөр дүүрсэн)`, "warn");
+    if (empty && !placed) toast("Card олдсонгүй. Skin-үүд тор (grid) хэлбэртэй, завсартай харагдаж байгаа screenshot оруулна уу", "warn");
+    else if (empty) toast(`${empty} зургаас card олдсонгүй`, "warn");
+    if (failed) toast(`${failed} зургийг уншиж чадсангүй`, "err");
+    if (!placed && dups && !empty) toast("Бүх skin өмнө нь орсон байна", "warn");
   };
 
   const openCategoryUpload = (category: Category) => {
@@ -208,11 +282,40 @@ export default function EditorView({ editor, toast, account }: Props) {
       drawTemplate(ctx, { slots, images: ready, info, fit, selected: null, forExport: true, rowSize, active: null });
       const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("PNG export failed");
+
+      // free plan: 100₮ per skin in the skin row (VIP / dev mode skip this)
+      if (account && !vip) {
+        const paid = loadPaid();
+        const unpaid = (slots.skin.filter(Boolean) as string[]).map((id) => skins[id]?.hash || id).filter((h) => !paid.has(h));
+        if (unpaid.length) {
+          const credits = account.skinCredits;
+          if (credits < unpaid.length) { setPayAsk({ unpaid: unpaid.length, missing: unpaid.length - credits }); return; }
+          if (!account.token) throw new Error("Дахин нэвтэрнэ үү");
+          const r = await fetch("/api/skins/consume", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.token}` }, body: JSON.stringify({ count: unpaid.length }) });
+          const d = (await r.json().catch(() => ({}))) as { error?: string; credits?: number };
+          if (r.status === 402) { setPayAsk({ unpaid: unpaid.length, missing: Math.max(1, unpaid.length - credits) }); return; }
+          if (!r.ok) throw new Error(d.error || "Skin эрх хасаж чадсангүй");
+          account.setSkinCredits(d.credits ?? Math.max(0, credits - unpaid.length));
+          for (const h of unpaid) paid.add(h);
+          storePaid(paid);
+        }
+      }
       downloadBlob(blob, `arhat-edit-${(info.name.trim() || "showcase").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`);
       toast(`Saved ${out.width} × ${out.height} PNG`);
     } catch (error) { toast((error as Error).message || "Could not export image", "err"); }
     finally { setSaving(false); }
-  }, [skins, slots, info, fit, scale, toast, rowSize, vip]);
+  }, [skins, slots, info, fit, scale, toast, rowSize, vip, account]);
+
+  const payForSkins = async () => {
+    if (!payAsk || !account?.token) return;
+    setPayBusy(true);
+    try {
+      const res = await fetch("/api/wire/create", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.token}` }, body: JSON.stringify({ kind: "skins", skins: payAsk.missing }) });
+      const d = (await res.json().catch(() => ({}))) as { error?: string; url?: string };
+      if (!res.ok || !d.url) throw new Error(d.error || "Төлбөрийн нэхэмжлэл үүсгэж чадсангүй");
+      window.location.href = d.url;
+    } catch (e) { toast((e as Error).message, "err"); setPayBusy(false); }
+  };
 
   const tabClass = (category: Category) => `min-h-[58px] flex-1 rounded-[22px] border-[3px] border-[#19171f] bg-white px-2 text-[15px] font-extrabold text-[#24212b] shadow-[3px_4px_0_#19171f] active:translate-y-[2px] active:shadow-none ${activeCategory === category ? "ring-2 ring-[#c6a6ff]" : ""}`;
 
@@ -244,11 +347,22 @@ export default function EditorView({ editor, toast, account }: Props) {
           {SECTIONS.map((category) => <button key={category} className={tabClass(category)} onClick={() => { editor.setSelected(null); openCategoryUpload(category); }}>{CATEGORY_LABEL[category]}</button>)}
         </div>
 
+        <div className="mt-5 rounded-[20px] border border-[#ded9e8] bg-white p-3 shadow-sm">
+          <div className="mb-2 text-sm font-extrabold text-[#514b5e]">Collection crop төрөл сонгох</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" aria-pressed={cropPlatform === "android"} onClick={() => setCropPlatform("android")} className={`min-h-12 rounded-xl border-2 px-3 text-sm font-extrabold ${cropPlatform === "android" ? "border-[#8b6cf0] bg-[#eee7ff] text-[#38245f]" : "border-[#ded9e8] bg-white text-[#777181]"}`}>🤖 Android Crop</button>
+            <button type="button" aria-pressed={cropPlatform === "ios"} onClick={() => setCropPlatform("ios")} className={`min-h-12 rounded-xl border-2 px-3 text-sm font-extrabold ${cropPlatform === "ios" ? "border-[#8b6cf0] bg-[#eee7ff] text-[#38245f]" : "border-[#ded9e8] bg-white text-[#777181]"}`}> iOS Crop</button>
+          </div>
+          <p className="mt-2 text-[11px] text-[#777181]">Оруулах Collection screenshot-ийн төхөөрөмжтэй тааруулж сонгоно.{vip ? "" : " Авто crop нь VIP 👑 эрхтэй."}</p>
+        </div>
+
         {CATEGORIES.map((category) => (
           <input key={`file-${category}`} ref={(node) => { categoryFileRefs.current[category] = node; }} type="file" multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" className="hidden" onChange={(event) => { void addFilesToCategory(category, event.target.files); event.target.value = ""; }} />
         ))}
 
-        <div className="mt-5 grid grid-cols-2 gap-3">
+        <input ref={autoRef} type="file" multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" className="hidden" onChange={(event) => { void autoCropShots(event.target.files); event.target.value = ""; }} />
+        <button onClick={openAutoCrop} disabled={!!autoBusy} className="mt-5 flex min-h-[68px] w-full items-center justify-center gap-2 rounded-[22px] border-[3px] border-[#19171f] bg-[#c6a6ff] px-3 text-[16px] font-extrabold text-[#24212b] shadow-[3px_4px_0_#19171f] active:translate-y-[2px] active:shadow-none disabled:opacity-60">{autoBusy ?? `✂️ Collection screenshot оруулах (авто crop)${vip ? "" : " 👑"}`}</button>
+        <div className="mt-3 grid grid-cols-2 gap-3">
           <button onClick={() => setAddOpen(true)} className="min-h-[62px] rounded-[22px] border-[3px] border-[#19171f] bg-white px-3 text-[16px] font-extrabold shadow-[3px_4px_0_#19171f] active:translate-y-[2px] active:shadow-none">+ Add Photos</button>
           <button onClick={() => { if (confirm("Clear all Profile, Collection and Favorite photos?")) { editor.clearAll(); toast("All photos cleared"); } }} className="min-h-[62px] rounded-[22px] border-[3px] border-[#c83e60] bg-transparent px-3 text-[16px] font-extrabold text-[#c83e60]">Clear All</button>
         </div>
@@ -301,14 +415,37 @@ export default function EditorView({ editor, toast, account }: Props) {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#ded9e8] bg-[#f7f5ff]/95 p-3 backdrop-blur">
         <div className="mx-auto max-w-5xl">
           <button onClick={() => void savePhoto()} disabled={saving} className="min-h-[68px] w-full rounded-[22px] border-[3px] border-[#19171f] bg-[#12bd88] px-3 text-base font-extrabold text-[#073d30] shadow-[3px_4px_0_#19171f] disabled:opacity-60">{saving ? "Saving…" : "Save photo"}</button>
+          {account && !vip && (() => {
+            const paid = loadPaid();
+            const unpaid = (slots.skin.filter(Boolean) as string[]).filter((id) => !paid.has(skins[id]?.hash || id)).length;
+            const due = Math.max(0, unpaid - account.skinCredits);
+            return <p className="mt-1 text-center text-[11px] font-bold text-[#777181]">{unpaid === 0 ? "Төлөх skin алга · үнэгүй хадгална" : `${unpaid} skin × ${formatMNT(account.skinPrice)}${account.skinCredits ? ` · эрх ${account.skinCredits}` : ""} = ${formatMNT(due * account.skinPrice)}`} · VIP бол үнэгүй</p>;
+          })()}
         </div>
       </div>
+      {payAsk && account && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={() => !payBusy && setPayAsk(null)}>
+          <div className="w-full max-w-sm rounded-[28px] border-[3px] border-[#19171f] bg-white p-5 text-[#201d28] shadow-[6px_6px_0_#19171f]" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-black">Skin-ийн төлбөр</h3>
+            <p className="mt-1 text-sm text-[#777181]">Энгийн эрхээр хадгалахад skin бүр {formatMNT(account.skinPrice)}. VIP 👑 эрхтэй бол үнэгүй.</p>
+            <div className="mt-4 space-y-1 rounded-2xl bg-[#f0edf6] p-3 text-sm font-bold">
+              <div className="flex justify-between"><span>Төлөх skin</span><span>{payAsk.missing}</span></div>
+              {account.skinCredits > 0 && <div className="flex justify-between text-[#777181]"><span>Үлдэгдэл эрх</span><span>{account.skinCredits}</span></div>}
+              <div className="flex justify-between border-t border-[#d9d2e4] pt-2 text-base font-black"><span>Нийт</span><span>{formatMNT(payAsk.missing * account.skinPrice)}</span></div>
+            </div>
+            <button onClick={() => void payForSkins()} disabled={payBusy} className="mt-4 min-h-12 w-full rounded-xl border-[3px] border-[#19171f] bg-[#12bd88] font-extrabold text-[#073d30] disabled:opacity-60">{payBusy ? "Түр хүлээнэ үү…" : "QPay-ээр төлөх"}</button>
+            <p className="mt-2 text-center text-xs text-[#777181]">Төлсний дараа энд буцаж ирээд “Save photo” дарна. Зураг чинь төхөөрөмж дээрээ хадгалагдсан хэвээр байна.</p>
+            <button onClick={() => setPayAsk(null)} disabled={payBusy} className="mt-2 min-h-11 w-full rounded-xl bg-[#f0edf6] font-bold">Болих</button>
+          </div>
+        </div>
+      )}
       <button onClick={() => setFbOpen(true)} className="fixed bottom-24 right-3 z-30 rounded-full border-[3px] border-[#19171f] bg-white px-4 py-2 text-sm font-extrabold shadow-[3px_4px_0_#19171f]">💬 Санал, гомдол</button>
 
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={() => setAddOpen(false)}>
           <div className="w-full max-w-md rounded-3xl border-[3px] border-[#19171f] bg-white p-5 text-[#201d28]" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-black">Зураг нэмэх</h2><button onClick={() => setAddOpen(false)} aria-label="Close">✕</button></div>
+            <button onClick={() => { setAddOpen(false); openAutoCrop(); }} className="mb-3 flex w-full items-center gap-3 rounded-2xl border-2 border-[#8b6cf0] bg-[#f3edff] p-4 text-left"><span className="text-2xl">✂️</span><span><b className="block">Collection screenshot ({cropPlatform === "ios" ? "iOS" : "Android"} crop){vip ? "" : " 👑 VIP"}</b><span className="text-xs text-[#777181]">Сонгосон төхөөрөмжийн grid-д тааруулж skin card бүрийг бүтнээр нь crop хийнэ</span></span></button>
             <button onClick={() => { setAddOpen(false); openCategoryUpload("skin"); }} className="mb-3 flex w-full items-center gap-3 rounded-2xl border-2 border-[#d9d2e4] p-4 text-left"><span className="text-2xl">📁</span><span><b className="block">Өөрөө оруулах</b><span className="text-xs text-[#777181]">Утас эсвэл компьютероосоо зураг сонгох</span></span></button>
             <button onClick={() => { setAddOpen(false); setSkinOpen(true); }} className="flex w-full items-center gap-3 rounded-2xl border-2 border-[#d9d2e4] p-4 text-left"><span className="text-2xl">🔎</span><span><b className="block">Skin хайх</b><span className="text-xs text-[#777181]">MLBB skin-ийг нэрээр нь database-аас хайх</span></span></button>
           </div>

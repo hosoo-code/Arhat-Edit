@@ -14,6 +14,8 @@ export default function PayPanel({ auth, plan }: { auth: AuthApi; plan: Plan }) 
   const pid = new URLSearchParams(window.location.search).get("pid");
   const [error, setError] = useState("");
   const [paid, setPaid] = useState(false);
+  const [kind, setKind] = useState<"vip" | "skins">("vip");
+  const [skinCount, setSkinCount] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const start = async () => {
@@ -31,8 +33,8 @@ export default function PayPanel({ auth, plan }: { auth: AuthApi; plan: Plan }) 
     const token = auth.token;
     const check = async () => {
       try {
-        const r = await api<{ paid: boolean }>("/api/wire/check", token, { payment_id: pid });
-        if (r.paid) { setPaid(true); await auth.refresh(); }
+        const r = await api<{ paid: boolean; kind?: string; skins?: number }>("/api/wire/check", token, { payment_id: pid });
+        if (r.paid) { setKind(r.kind === "skins" ? "skins" : "vip"); setSkinCount(r.skins ?? 0); setPaid(true); await auth.refresh(); }
       } catch { /* keep polling */ }
     };
     check();
@@ -44,8 +46,8 @@ export default function PayPanel({ auth, plan }: { auth: AuthApi; plan: Plan }) 
     <div className="text-center">
       <div className="text-5xl">✅</div>
       <p className="mt-3 text-lg font-extrabold">Төлбөр баталгаажлаа!</p>
-      <p className="mt-1 text-sm text-[#777181]">VIP эрх идэвхжлээ.</p>
-      <a href="/editor" className="mt-4 block rounded-2xl border-[3px] border-[#19171f] bg-[#12bd88] px-4 py-3 text-center font-extrabold text-[#073d30]">Edit хийх</a>
+      <p className="mt-1 text-sm text-[#777181]">{kind === "skins" ? `${skinCount} skin-ийн эрх нэмэгдлээ. Editor руу буцаад “Save photo” дарна уу.` : "VIP эрх идэвхжлээ."}</p>
+      <a href="/editor" className="mt-4 block rounded-2xl border-[3px] border-[#19171f] bg-[#12bd88] px-4 py-3 text-center font-extrabold text-[#073d30]">{kind === "skins" ? "Editor руу буцах" : "Edit хийх"}</a>
     </div>
   );
   if (pid) return (
