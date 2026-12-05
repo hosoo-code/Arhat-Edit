@@ -8,6 +8,7 @@ import { CANVAS_W, computeLayout, drawTemplate, removeBadge, visibleCounts } fro
 import { CATEGORIES, CATEGORY_LABEL, SECTIONS, SLOT_COUNTS, type Category } from "../lib/types";
 import type { EditorApi } from "../state/useEditor";
 import TemplatePicker from "./TemplatePicker";
+import { TEMPLATES } from "../lib/template";
 
 interface Props {
   editor: EditorApi;
@@ -33,7 +34,7 @@ export default function EditorView({ editor, toast, account }: Props) {
   const [version, setVersion] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const categoryFileRefs = useRef<Record<Category, HTMLInputElement | null>>({ profile: null, collection: null, favorite: null, skin: null });
-  const [rowSize, setRowSize] = useState(10);
+  const [rowSize, setRowSize] = useState(() => TEMPLATES.find((t) => t.id === templateId)?.defaultRowSize ?? 10);
   const [scale, setScale] = useState<number>(account && !account.vip ? FREE_MAX_SCALE : 4);
   const [saving, setSaving] = useState(false);
   const [payAsk, setPayAsk] = useState<{ unpaid: number; missing: number } | null>(null);
@@ -348,7 +349,7 @@ export default function EditorView({ editor, toast, account }: Props) {
           {SECTIONS.map((category) => <button key={category} className={tabClass(category)} onClick={() => { editor.setSelected(null); openCategoryUpload(category); }}>{CATEGORY_LABEL[category]}</button>)}
         </div>
 
-        <TemplatePicker value={templateId} onChange={(id) => { editor.setSelected(null); editor.setTemplateId(id); }} />
+        <TemplatePicker value={templateId} onChange={(id) => { editor.setSelected(null); editor.setTemplateId(id); setRowSize(TEMPLATES.find((t) => t.id === id)?.defaultRowSize ?? 10); }} />
 
         <div className="mt-5 rounded-[20px] border border-[#ded9e8] bg-white p-3 shadow-sm">
           <div className="mb-2 text-sm font-extrabold text-[#514b5e]">Collection crop төрөл сонгох</div>

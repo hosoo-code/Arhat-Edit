@@ -1,0 +1,144 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Oswald", "Arial Narrow", Impact, sans-serif;
+}
+
+html,
+body {
+  background: #05060a;
+  color: #f2f5fb;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior-y: none;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-image:
+    radial-gradient(1200px 600px at 12% -10%, rgba(61, 220, 255, 0.16), transparent 60%),
+    radial-gradient(1000px 700px at 90% 0%, rgba(139, 92, 246, 0.18), transparent 55%),
+    radial-gradient(800px 800px at 50% 110%, rgba(255, 77, 141, 0.12), transparent 60%);
+  background-attachment: fixed;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: rgba(61, 220, 255, 0.3);
+}
+
+/* --------------------------- scrollbars ------------------------------ */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
+  background-clip: content-box;
+}
+
+/* --------------------------- components ------------------------------ */
+@layer components {
+  .glass {
+    @apply rounded-3xl border border-white/10 bg-white/[0.045] backdrop-blur-xl;
+    box-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
+
+  .glass-soft {
+    @apply rounded-2xl border border-white/10 bg-white/[0.03];
+  }
+
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-2 rounded-2xl px-5 py-3 text-[15px] font-semibold
+           transition-all duration-200 active:scale-[.97] disabled:pointer-events-none disabled:opacity-45;
+  }
+
+  .btn-primary {
+    @apply btn text-ink-950;
+    background: linear-gradient(135deg, #7ff0ff 0%, #8b5cf6 55%, #ff86c8 100%);
+    box-shadow: 0 12px 34px -12px rgba(139, 92, 246, 0.9);
+  }
+  .btn-primary:hover {
+    filter: brightness(1.08);
+  }
+
+  .btn-gold {
+    @apply btn text-ink-950;
+    background: linear-gradient(135deg, #ffe9a8, #f4bf42 55%, #d99b21);
+    box-shadow: 0 12px 34px -14px rgba(244, 191, 66, 0.9);
+  }
+
+  .btn-ghost {
+    @apply btn border border-white/12 bg-white/[0.05] text-white hover:bg-white/[0.1];
+  }
+
+  .btn-danger {
+    @apply btn border border-rose-400/30 bg-rose-500/12 text-rose-200 hover:bg-rose-500/22;
+  }
+
+  .btn-sm {
+    @apply rounded-xl px-3 py-2 text-[13px];
+  }
+
+  .input {
+    @apply w-full rounded-2xl border border-white/12 bg-black/35 px-4 py-3 text-[15px] text-white
+           placeholder:text-white/30 outline-none transition
+           focus:border-arhat-cyan/60 focus:ring-4 focus:ring-arhat-cyan/12;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-[.16em] text-white/45;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06]
+           px-3 py-1 text-[11px] font-semibold uppercase tracking-[.14em] text-white/70;
+  }
+
+  .card-title {
+    @apply font-display text-[19px] font-semibold uppercase tracking-[.14em] text-white;
+  }
+
+  .section-pad {
+    @apply mx-auto w-full max-w-[1400px] px-4 sm:px-6 lg:px-10;
+  }
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar {
+  scrollbar-width: none;
+}
+
+.checker {
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.03) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.03) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.03) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.03) 75%);
+  background-size: 22px 22px;
+  background-position: 0 0, 0 11px, 11px -11px, -11px 0px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

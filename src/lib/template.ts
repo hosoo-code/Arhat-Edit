@@ -10,11 +10,11 @@ import { prepareSource } from "./resample";
    ========================================================================= */
 export type TemplateId = "classic" | "canva-showcase";
 
-export interface TemplateMeta { id: TemplateId; name: string; tagline: string; preview?: string }
+export interface TemplateMeta { id: TemplateId; name: string; tagline: string; preview?: string; defaultRowSize: number }
 
 export const TEMPLATES: TemplateMeta[] = [
-  { id: "classic", name: "Classic", tagline: "Profile · Collection · Favorite дээд талд, skin доор" },
-  { id: "canva-showcase", name: "Canva Showcase", tagline: "Skin дээр, дараа нь Collection, доор нь Profile + Favorite", preview: "/templates/canva-showcase.png" },
+  { id: "classic", name: "Classic", tagline: "Profile · Collection · Favorite дээд талд, skin доор", defaultRowSize: 10 },
+  { id: "canva-showcase", name: "Canva Showcase", tagline: "Skin дээр, дараа нь Collection, доор нь Profile + Favorite", preview: "/templates/canva-showcase.png", defaultRowSize: 18 },
 ];
 export const DEFAULT_TEMPLATE_ID: TemplateId = "classic";
 export const isTemplateId = (v: unknown): v is TemplateId => TEMPLATES.some((t) => t.id === v);
@@ -29,11 +29,12 @@ const CATEGORY_ORDER: Category[] = ["profile", "collection", "favorite"]; // hea
 const CATEGORY_WIDTHS: Record<string, number> = { profile: 0.55, collection: 0.2, favorite: 0.25 };
 
 // "canva-showcase" proportions (measured from the Canva design)
-const C_PAD = 6;
+const C_PAD = 5;
 const C_GAP = 2;
-const C_COLLECTION_RATIO = 5.6; // collection strip: width / height
-const C_BLOCK_RATIO = 0.4; // profile + favorite block: height / width
-const C_PROFILE_SHARE = 0.76; // profile takes this share of the bottom block when favorite is shown too
+const C_CARD_RATIO = 1.93; // skin card height / width (18 cards per row, as in the Canva design)
+const C_COLLECTION_RATIO = 5.28; // collection strip: width / height
+const C_BLOCK_RATIO = 0.416; // profile + favorite block: height / width
+const C_PROFILE_SHARE = 0.757; // profile takes this share of the bottom block when favorite is shown too
 
 export interface SlotRect { cat: Category; index: number; x: number; y: number; w: number; h: number; header?: boolean }
 export interface Layout { height: number; slots: SlotRect[]; titles: Array<{ cat: Category; x: number; y: number; w: number; h?: number }> }
@@ -110,7 +111,7 @@ function computeCanvaLayout(rowSize: number, view: View): Layout {
   const usableW = CANVAS_W - C_PAD * 2;
   const n = Math.max(5, Math.min(35, Math.round(rowSize)));
   const cardW = (usableW - C_GAP * (n - 1)) / n;
-  const cardH = cardW * CARD_RATIO;
+  const cardH = cardW * C_CARD_RATIO;
   let y = C_PAD;
 
   const cells = view.filled.skin + (view.showAdd ? 1 : 0);

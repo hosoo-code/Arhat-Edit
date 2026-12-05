@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+/* dark theme toggle */
+html.lynx-dark { filter: invert(1) hue-rotate(180deg); }
+.lynx-dark canvas, .lynx-dark img { filter: invert(1) hue-rotate(180deg); }
