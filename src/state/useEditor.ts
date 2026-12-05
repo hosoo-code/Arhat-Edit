@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { db } from "../lib/db";
 import { DUP_DISTANCE, dHash, decodeBitmap, hamming, uid } from "../lib/image";
-import type { FitMode } from "../lib/template";
+import { DEFAULT_TEMPLATE_ID, isTemplateId, type FitMode, type TemplateId } from "../lib/template";
 import { CATEGORIES, SLOT_COUNTS, type Category, type ProfileInfo, type Skin, type Slots } from "../lib/types";
 
 const LS_KEY = "lynx-edit-layout-v1";
@@ -57,6 +57,7 @@ interface Persisted {
   slots: Slots;
   info: ProfileInfo;
   fit: FitMode;
+  templateId?: TemplateId;
 }
 
 function loadPersisted(): Persisted | null {
@@ -76,6 +77,7 @@ export function useEditor() {
     initial.current?.info ?? { name: "", playerId: "", server: "", tagline: "" },
   );
   const [fit, setFit] = useState<FitMode>(initial.current?.fit ?? "cover");
+  const [templateId, setTemplateId] = useState<TemplateId>(isTemplateId(initial.current?.templateId) ? initial.current!.templateId! : DEFAULT_TEMPLATE_ID);
   const [selected, setSelected] = useState<SlotRef | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -129,11 +131,11 @@ export function useEditor() {
   useEffect(() => {
     if (!ready) return;
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify({ slots: data.slots, info, fit } satisfies Persisted));
+      localStorage.setItem(LS_KEY, JSON.stringify({ slots: data.slots, info, fit, templateId } satisfies Persisted));
     } catch {
       /* quota */
     }
-  }, [data.slots, info, fit, ready]);
+  }, [data.slots, info, fit, templateId, ready]);
 
   const persistSkin = (s: Skin) => db.put("skins", { id: s.id, blob: s.blob, hash: s.hash, w: s.w, h: s.h, source: s.source });
 
@@ -273,6 +275,8 @@ export function useEditor() {
     setInfo,
     fit,
     setFit,
+    templateId,
+    setTemplateId,
     selected,
     setSelected,
     ready,

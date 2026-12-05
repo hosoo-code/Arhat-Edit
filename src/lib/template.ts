@@ -1,7 +1,24 @@
-import { CATEGORY_LABEL, SLOT_COUNTS, type Category, type ProfileInfo, type Slots } from "./types";
+import { CATEGORY_LABEL, type Category, type ProfileInfo, type Slots } from "./types";
 import { prepareSource } from "./resample";
 
-/** Lynx Edit-style showcase: one shared grid split into Profile / Collection / Favorite zones. */
+/* =========================================================================
+   Template registry. Every template shares the same slots (profile / collection /
+   favorite / skin) so switching template never loses the user's photos.
+   - "classic"        : original Lynx-style layout (header with 3 sections, skins below)
+   - "canva-showcase" : layout taken from the Canva design (skins on top, then a wide
+                        Collection strip, then Profile + Favorite side by side)
+   ========================================================================= */
+export type TemplateId = "classic" | "canva-showcase";
+
+export interface TemplateMeta { id: TemplateId; name: string; tagline: string; preview?: string }
+
+export const TEMPLATES: TemplateMeta[] = [
+  { id: "classic", name: "Classic", tagline: "Profile · Collection · Favorite дээд талд, skin доор" },
+  { id: "canva-showcase", name: "Canva Showcase", tagline: "Skin дээр, дараа нь Collection, доор нь Profile + Favorite", preview: "/templates/canva-showcase.png" },
+];
+export const DEFAULT_TEMPLATE_ID: TemplateId = "classic";
+export const isTemplateId = (v: unknown): v is TemplateId => TEMPLATES.some((t) => t.id === v);
+
 export const CANVAS_W = 1080;
 const PAD = 8;
 const HEADER_H = 350; // tall header: the first photo of each section is shown here as a large cover
@@ -11,8 +28,15 @@ const CARD_RATIO = 1.8; // portrait skin-card proportions (height / width)
 const CATEGORY_ORDER: Category[] = ["profile", "collection", "favorite"]; // header sections
 const CATEGORY_WIDTHS: Record<string, number> = { profile: 0.55, collection: 0.2, favorite: 0.25 };
 
+// "canva-showcase" proportions (measured from the Canva design)
+const C_PAD = 6;
+const C_GAP = 2;
+const C_COLLECTION_RATIO = 5.6; // collection strip: width / height
+const C_BLOCK_RATIO = 0.4; // profile + favorite block: height / width
+const C_PROFILE_SHARE = 0.76; // profile takes this share of the bottom block when favorite is shown too
+
 export interface SlotRect { cat: Category; index: number; x: number; y: number; w: number; h: number; header?: boolean }
-export interface Layout { height: number; slots: SlotRect[]; titles: Array<{ cat: Category; x: number; y: number; w: number }> }
+export interface Layout { height: number; slots: SlotRect[]; titles: Array<{ cat: Category; x: number; y: number; w: number; h?: number }> }
 export interface View { filled: Record<Category, number>; showAdd: boolean }
 
 /**
@@ -32,7 +56,13 @@ export function visibleCounts(slots: Slots, showAdd: boolean): View {
 /** Size of the remove (x) badge for a card of this width. */
 export const removeBadge = (cardW: number) => Math.min(76, Math.max(34, cardW * 0.62));
 
-export function computeLayout(rowSize = 10, view: View = { filled: { profile: 0, collection: 0, favorite: 0, skin: 0 }, showAdd: true }): Layout {
+const EMPTY_VIEW: View = { filled: { profile: 0, collection: 0, favorite: 0, skin: 0 }, showAdd: true };
+
+export function computeLayout(rowSize = 10, view: View = EMPTY_VIEW, templateId: TemplateId = DEFAULT_TEMPLATE_ID): Layout {
+  return templateId === "canva-showcase" ? computeCanvaLayout(rowSize, view) : computeClassicLayout(rowSize, view);
+}
+
+function computeClassicLayout(rowSize: number, view: View): Layout {
   const slots: SlotRect[] = [];
   const titles: Layout["titles"] = [];
   const usableW = CANVAS_W - PAD * 2;
@@ -69,6 +99,57 @@ export function computeLayout(rowSize = 10, view: View = { filled: { profile: 0,
   return { height, slots, titles };
 }
 
+/**
+ * Canva Showcase: skin grid on top (no gaps, like the Canva design), then one wide
+ * Collection strip, then Profile (wide) + Favorite (narrow) side by side.
+ * Sections that are empty are only shown while editing (as "+ ADD" placeholders); the export skips them.
+ */
+function computeCanvaLayout(rowSize: number, view: View): Layout {
+  const slots: SlotRect[] = [];
+  const titles: Layout["titles"] = [];
+  const usableW = CANVAS_W - C_PAD * 2;
+  const n = Math.max(5, Math.min(35, Math.round(rowSize)));
+  const cardW = (usableW - C_GAP * (n - 1)) / n;
+  const cardH = cardW * CARD_RATIO;
+  let y = C_PAD;
+
+  const cells = view.filled.skin + (view.showAdd ? 1 : 0);
+  const rows = cells > 0 ? Math.ceil(cells / n) : 0;
+  for (let g = 0; g < cells; g++) {
+    slots.push({ cat: "skin", index: g, x: C_PAD + (g % n) * (cardW + C_GAP), y: y + Math.floor(g / n) * (cardH + C_GAP), w: cardW, h: cardH });
+  }
+  if (rows > 0) y += rows * cardH + (rows - 1) * C_GAP + C_GAP;
+
+  if (view.filled.collection > 0 || view.showAdd) {
+    const h = Math.round(usableW / C_COLLECTION_RATIO);
+    slots.push({ cat: "collection", index: 0, x: C_PAD, y, w: usableW, h, header: true });
+    titles.push({ cat: "collection", x: C_PAD, y, w: usableW, h });
+    y += h + C_GAP;
+  }
+
+  const showProfile = view.filled.profile > 0 || view.showAdd;
+  const showFavorite = view.filled.favorite > 0 || view.showAdd;
+  if (showProfile || showFavorite) {
+    const h = Math.round(usableW * C_BLOCK_RATIO);
+    const both = showProfile && showFavorite;
+    const pw = both ? Math.round((usableW - C_GAP) * C_PROFILE_SHARE) : usableW;
+    if (showProfile) {
+      slots.push({ cat: "profile", index: 0, x: C_PAD, y, w: pw, h, header: true });
+      titles.push({ cat: "profile", x: C_PAD, y, w: pw, h });
+    }
+    if (showFavorite) {
+      const fx = both ? C_PAD + pw + C_GAP : C_PAD;
+      const fw = both ? usableW - pw - C_GAP : usableW;
+      slots.push({ cat: "favorite", index: 0, x: fx, y, w: fw, h, header: true });
+      titles.push({ cat: "favorite", x: fx, y, w: fw, h });
+    }
+    y += h + C_GAP;
+  }
+
+  const height = Math.ceil(Math.max(y - C_GAP, C_PAD) + C_PAD);
+  return { height, slots, titles };
+}
+
 export type FitMode = "cover" | "contain";
 export interface DrawOptions {
   slots: Slots;
@@ -80,6 +161,7 @@ export interface DrawOptions {
   rowSize?: number;
   /** show the "+ ADD" cell and tap hints (editor preview only) */
   active?: Category | null;
+  templateId?: TemplateId;
 }
 
 function srcSize(img: CanvasImageSource & { width?: number; height?: number }) {
@@ -169,18 +251,18 @@ function drawHeaderRemove(ctx: CanvasRenderingContext2D, s: SlotRect) {
   ctx.restore();
 }
 
-export function drawTemplate(ctx: CanvasRenderingContext2D, o: DrawOptions) {
-  const L = computeLayout(o.rowSize ?? 10, visibleCounts(o.slots, !o.forExport));
-  ctx.clearRect(0, 0, CANVAS_W, L.height);
-  drawBackground(ctx, L.height);
-  drawHeader(ctx, L, o.forExport, { profile: !!o.slots.profile[0], collection: !!o.slots.collection[0], favorite: !!o.slots.favorite[0], skin: false });
+/** Colors of the cell placeholders; the classic template keeps its original light look. */
+interface CellTheme { cellBg: string; imgStroke: string; emptyStroke: string; emptyText: string }
+const LIGHT_CELLS: CellTheme = { cellBg: "#ffffff", imgStroke: "rgba(255,255,255,.45)", emptyStroke: "#d5d0df", emptyText: "#777181" };
+const DARK_CELLS: CellTheme = { cellBg: "#111526", imgStroke: "rgba(255,255,255,.18)", emptyStroke: "#3b4468", emptyText: "#8d98c4" };
 
+function drawCells(ctx: CanvasRenderingContext2D, L: Layout, o: DrawOptions, th: CellTheme) {
   for (const s of L.slots) {
     const id = o.slots[s.cat][s.index];
     const img = id ? o.images.get(id) : undefined;
     const isSel = !o.forExport && !!o.selected && o.selected.cat === s.cat && o.selected.index === s.index;
     ctx.save();
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = th.cellBg;
     ctx.fillRect(s.x, s.y, s.w, s.h);
 
     if (img) {
@@ -199,25 +281,33 @@ export function drawTemplate(ctx: CanvasRenderingContext2D, o: DrawOptions) {
       }
       ctx.restore();
       if (!o.forExport) { if (s.header) drawHeaderRemove(ctx, s); else drawRemoveControl(ctx, s.x, s.y, s.w); }
-      ctx.strokeStyle = "rgba(255,255,255,.45)";
+      ctx.strokeStyle = th.imgStroke;
       ctx.lineWidth = 1;
       ctx.strokeRect(s.x + .5, s.y + .5, s.w - 1, s.h - 1);
     } else if (!o.forExport) {
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = th.cellBg;
       ctx.fillRect(s.x, s.y, s.w, s.h);
-      ctx.strokeStyle = "#d5d0df";
+      ctx.strokeStyle = th.emptyStroke;
       ctx.lineWidth = 2;
       ctx.setLineDash([7, 5]);
       ctx.strokeRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2);
       ctx.setLineDash([]);
-      ctx.fillStyle = "#777181";
+      ctx.fillStyle = th.emptyText;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const k = Math.min(1, s.w / 100);
-      ctx.font = `300 ${Math.round(48 * k)}px Arial`;
-      ctx.fillText("+", s.x + s.w / 2, s.y + s.h / 2 - 8 * k);
-      ctx.font = `600 ${Math.max(10, Math.round(15 * k))}px Arial`;
-      ctx.fillText("ADD", s.x + s.w / 2, s.y + s.h / 2 + 25 * k);
+      if (s.cat !== "skin") {
+        // big section placeholder (Canva Showcase): section name + "+ ADD"
+        ctx.font = "800 28px Arial, sans-serif";
+        ctx.fillText(CATEGORY_LABEL[s.cat].toUpperCase(), s.x + s.w / 2, s.y + s.h / 2 - 16);
+        ctx.font = "700 20px Arial, sans-serif";
+        ctx.fillText("+ ADD", s.x + s.w / 2, s.y + s.h / 2 + 20);
+      } else {
+        const k = Math.min(1, s.w / 100);
+        ctx.font = `300 ${Math.round(48 * k)}px Arial`;
+        ctx.fillText("+", s.x + s.w / 2, s.y + s.h / 2 - 8 * k);
+        ctx.font = `600 ${Math.max(10, Math.round(15 * k))}px Arial`;
+        ctx.fillText("ADD", s.x + s.w / 2, s.y + s.h / 2 + 25 * k);
+      }
     }
 
     if (isSel) {
@@ -227,4 +317,21 @@ export function drawTemplate(ctx: CanvasRenderingContext2D, o: DrawOptions) {
     }
     ctx.restore();
   }
+}
+
+export function drawTemplate(ctx: CanvasRenderingContext2D, o: DrawOptions) {
+  const templateId = o.templateId ?? DEFAULT_TEMPLATE_ID;
+  const L = computeLayout(o.rowSize ?? 10, visibleCounts(o.slots, !o.forExport), templateId);
+  ctx.clearRect(0, 0, CANVAS_W, L.height);
+
+  if (templateId === "canva-showcase") {
+    ctx.fillStyle = "#0b0e1a";
+    ctx.fillRect(0, 0, CANVAS_W, L.height);
+    drawCells(ctx, L, o, DARK_CELLS);
+    return;
+  }
+
+  drawBackground(ctx, L.height);
+  drawHeader(ctx, L, o.forExport, { profile: !!o.slots.profile[0], collection: !!o.slots.collection[0], favorite: !!o.slots.favorite[0], skin: false });
+  drawCells(ctx, L, o, LIGHT_CELLS);
 }

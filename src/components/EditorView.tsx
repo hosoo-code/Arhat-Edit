@@ -7,6 +7,7 @@ import { FREE_MAX_ROW, FREE_MAX_SCALE, MAX_ROW, formatMNT } from "../lib/plans";
 import { CANVAS_W, computeLayout, drawTemplate, removeBadge, visibleCounts } from "../lib/template";
 import { CATEGORIES, CATEGORY_LABEL, SECTIONS, SLOT_COUNTS, type Category } from "../lib/types";
 import type { EditorApi } from "../state/useEditor";
+import TemplatePicker from "./TemplatePicker";
 
 interface Props {
   editor: EditorApi;
@@ -24,7 +25,7 @@ const loadPaid = (): Set<string> => { try { return new Set(JSON.parse(localStora
 const storePaid = (s: Set<string>) => { try { localStorage.setItem(PAID_KEY, JSON.stringify([...s].slice(-5000))); } catch { /* ignore */ } };
 
 export default function EditorView({ editor, toast, account }: Props) {
-  const { slots, skins, info, fit, selected } = editor;
+  const { slots, skins, info, fit, selected, templateId } = editor;
   const vip = account ? account.vip : true; // no account object = local dev mode, everything unlocked
   const VIP_CROP_MSG = "Авто crop нь VIP 👑 эрхтэй хэрэглэгчдэд нээлттэй";
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -43,7 +44,7 @@ export default function EditorView({ editor, toast, account }: Props) {
   const autoRef = useRef<HTMLInputElement>(null);
   const [autoBusy, setAutoBusy] = useState<string | null>(null);
   const [cropPlatform, setCropPlatform] = useState<CropPlatform>("android");
-  const layout = computeLayout(rowSize, visibleCounts(slots, true));
+  const layout = computeLayout(rowSize, visibleCounts(slots, true), templateId);
   const [skinOpen, setSkinOpen] = useState(false);
   const [skinQuery, setSkinQuery] = useState("");
   const [skinResults, setSkinResults] = useState<{ name: string; image: string }[]>([]);
@@ -110,8 +111,8 @@ export default function EditorView({ editor, toast, account }: Props) {
     if (!ctx) return;
     const ready = new Map<string, HTMLImageElement>();
     images.current.forEach((img, id) => img.complete && img.naturalWidth && ready.set(id, img));
-    drawTemplate(ctx, { slots, images: ready, info, fit, selected, forExport: false, rowSize, active: activeCategory });
-  }, [slots, skins, info, fit, selected, version, rowSize, layout.height, activeCategory]);
+    drawTemplate(ctx, { slots, images: ready, info, fit, selected, forExport: false, rowSize, active: activeCategory, templateId });
+  }, [slots, skins, info, fit, selected, version, rowSize, layout.height, activeCategory, templateId]);
 
   const onCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -122,7 +123,7 @@ export default function EditorView({ editor, toast, account }: Props) {
     const hit = layout.slots.find((slot) => x >= slot.x && x <= slot.x + slot.w && y >= slot.y && y <= slot.y + slot.h);
     if (!hit) {
       // Tapping a section (its title or empty area) opens the photo picker for that section.
-      const section = layout.titles.find((t) => x >= t.x && x < t.x + t.w);
+      const section = layout.titles.find((t) => x >= t.x && x < t.x + t.w && (t.h === undefined || (y >= t.y && y < t.y + t.h)));
       editor.setSelected(null);
       if (section) openCategoryUpload(section.cat);
       return;
@@ -268,7 +269,7 @@ export default function EditorView({ editor, toast, account }: Props) {
         img.src = skin.url;
       })));
       const out = document.createElement("canvas");
-      const exportLayout = computeLayout(rowSize, visibleCounts(slots, false));
+      const exportLayout = computeLayout(rowSize, visibleCounts(slots, false), templateId);
       // Browsers limit canvas size, so step the scale down only if the result would be too large.
       const MAX_PIXELS = 36_000_000;
       const k = Math.min(vip ? scale : Math.min(scale, FREE_MAX_SCALE), Math.floor(Math.sqrt(MAX_PIXELS / (CANVAS_W * exportLayout.height)) * 100) / 100);
@@ -279,7 +280,7 @@ export default function EditorView({ editor, toast, account }: Props) {
       ctx.scale(out.width / CANVAS_W, out.height / exportLayout.height);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      drawTemplate(ctx, { slots, images: ready, info, fit, selected: null, forExport: true, rowSize, active: null });
+      drawTemplate(ctx, { slots, images: ready, info, fit, selected: null, forExport: true, rowSize, active: null, templateId });
       const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("PNG export failed");
 
@@ -304,7 +305,7 @@ export default function EditorView({ editor, toast, account }: Props) {
       toast(`Saved ${out.width} × ${out.height} PNG`);
     } catch (error) { toast((error as Error).message || "Could not export image", "err"); }
     finally { setSaving(false); }
-  }, [skins, slots, info, fit, scale, toast, rowSize, vip, account]);
+  }, [skins, slots, info, fit, scale, toast, rowSize, vip, account, templateId]);
 
   const payForSkins = async () => {
     if (!payAsk || !account?.token) return;
@@ -346,6 +347,8 @@ export default function EditorView({ editor, toast, account }: Props) {
         <div className="grid grid-cols-3 gap-3">
           {SECTIONS.map((category) => <button key={category} className={tabClass(category)} onClick={() => { editor.setSelected(null); openCategoryUpload(category); }}>{CATEGORY_LABEL[category]}</button>)}
         </div>
+
+        <TemplatePicker value={templateId} onChange={(id) => { editor.setSelected(null); editor.setTemplateId(id); }} />
 
         <div className="mt-5 rounded-[20px] border border-[#ded9e8] bg-white p-3 shadow-sm">
           <div className="mb-2 text-sm font-extrabold text-[#514b5e]">Collection crop төрөл сонгох</div>
