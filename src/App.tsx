@@ -62,8 +62,10 @@ export default function App() {
   if (path === "/admin") return <Admin auth={auth} />;
   if (!path.startsWith("/editor")) return <Home auth={auth} />;
 
-  // `npm run dev` without Supabase keys stays open so the editor can be developed locally.
-  if (import.meta.env.DEV && !auth.configured) return <EditorPage auth={auth} />;
+  // Local dev (`npm run dev`, localhost) never requires login, even with Supabase configured:
+  // EditorPage gets auth as usual, but account stays undefined below until auth.user exists,
+  // which EditorView already treats as "local dev mode" - everything unlocked, no VIP gate.
+  if (import.meta.env.DEV) return <EditorPage auth={auth} />;
 
   if (!auth.ready) return <Screen title="Шалгаж байна..." text="Эрхийг шалгаж байна" />;
   if (!auth.user) { window.location.replace("/login?next=/editor"); return <Screen title="Шалгаж байна..." text="Нэвтрэх хуудас руу шилжиж байна" />; }

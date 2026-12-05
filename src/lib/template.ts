@@ -39,7 +39,6 @@ export function computeLayout(rowSize = 10, view: View = { filled: { profile: 0,
   const n = Math.max(5, Math.min(35, Math.round(rowSize)));
   const cardW = (usableW - GAP * (n - 1)) / n;
   const cardH = cardW * CARD_RATIO;
-
   let sectionX = PAD;
   for (const cat of CATEGORY_ORDER) {
     const w = usableW * CATEGORY_WIDTHS[cat];

@@ -38,12 +38,12 @@ export default function EditorView({ editor, toast, account }: Props) {
   const [payAsk, setPayAsk] = useState<{ unpaid: number; missing: number } | null>(null);
   const [payBusy, setPayBusy] = useState(false);
   const [activeCategory, setActiveCategory] = useState<Category>("profile");
-  const layout = computeLayout(rowSize, visibleCounts(slots, true));
   const startSlot = useRef<number | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const autoRef = useRef<HTMLInputElement>(null);
   const [autoBusy, setAutoBusy] = useState<string | null>(null);
   const [cropPlatform, setCropPlatform] = useState<CropPlatform>("android");
+  const layout = computeLayout(rowSize, visibleCounts(slots, true));
   const [skinOpen, setSkinOpen] = useState(false);
   const [skinQuery, setSkinQuery] = useState("");
   const [skinResults, setSkinResults] = useState<{ name: string; image: string }[]>([]);

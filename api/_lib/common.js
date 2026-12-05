@@ -16,9 +16,16 @@ export function fail(res, code, message) {
  * Call this first thing in any handler that touches payments, credits or admin data.
  */
 export function requireOrigin(req, res) {
-  const allowed = (env.ALLOWED_ORIGINS || env.SITE_URL || "")
+  // Always trust the host Vercel says this request actually arrived on - this is the
+  // real "am I calling my own backend" check and needs zero manual configuration.
+  const host = req.headers["x-forwarded-host"] || req.headers.host || "";
+  const selfOrigins = host ? [`https://${host}`, `http://${host}`] : [];
+  // Optional extra allow-list (e.g. a custom domain that proxies to a different host),
+  // on top of the automatic same-origin check above.
+  const extra = (env.ALLOWED_ORIGINS || env.SITE_URL || "")
     .split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
-  if (!allowed.length) return false; // not configured -> don't break local/dev; set ALLOWED_ORIGINS in prod
+  const allowed = [...selfOrigins, ...extra];
+  if (!allowed.length) return false; // couldn't determine host at all -> don't break the request
   const origin = (req.headers.origin || "").replace(/\/$/, "");
   const referer = req.headers.referer || "";
   const ok = (origin && allowed.includes(origin)) || allowed.some((a) => referer.startsWith(a));
