@@ -16,8 +16,9 @@ export default async function handler(req, res) {
     const b = req.body || {};
 
     if (b.action === "list") {
-      const rows = await sb("profiles?select=id,email,premium_until,skin_credits,created_at&order=created_at.desc&limit=1000");
-      const users = (rows || []).map((r) => ({ ...r, is_admin: !!r.email && admins.includes(r.email.toLowerCase()) }));
+      const rows = await sb("profiles?select=*&limit=1000");
+      const users = (rows || []).map((r) => ({ id: r.id, email: r.email, premium_until: r.premium_until || null, skin_credits: Number(r.skin_credits) || 0, created_at: r.created_at, is_admin: !!r.email && admins.includes(r.email.toLowerCase()) }));
+      users.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       return res.status(200).json({ users });
     }
 
@@ -40,6 +41,6 @@ export default async function handler(req, res) {
     fail(res, 400, "Буруу action");
   } catch (e) {
     console.error(e);
-    fail(res, 500, "Алдаа гарлаа");
+    fail(res, 500, "Алдаа: " + String((e && e.message) || e).slice(0, 300));
   }
 }
