@@ -24,6 +24,43 @@ export default function Admin({ auth }: { auth: AuthApi }) {
   }, [auth.ready, auth.token, isAdmin]);
   const [pmsg, setPmsg] = useState<{ text: string; ok: boolean } | null>(null);
 
+  type U = { id: string; email: string | null; premium_until: string | null; skin_credits: number; created_at: string; is_admin: boolean };
+  const [users, setUsers] = useState<U[]>([]);
+  const [uq, setUq] = useState("");
+  const [uf, setUf] = useState<"all" | "vip" | "free">("all");
+  const [uerr, setUerr] = useState("");
+  const [ubusy, setUbusy] = useState("");
+  const hasVip = (u: U) => !!u.premium_until && Date.parse(u.premium_until) > Date.now();
+
+  const callUsers = async (body: object) => {
+    const res = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token}` }, body: JSON.stringify(body) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((d as { error?: string }).error || "Алдаа гарлаа");
+    return d as { users?: U[] };
+  };
+  const loadUsers = () => callUsers({ action: "list" }).then((d) => { setUsers(d.users || []); setUerr(""); }).catch((e: Error) => setUerr(e.message));
+  useEffect(() => { if (auth.ready && isAdmin && auth.token) void loadUsers(); }, [auth.ready, auth.token, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setVip = async (u: U, d: number) => {
+    if (!u.email) return;
+    setUbusy(u.id); setUerr("");
+    try {
+      const res = await fetch("/api/admin/grant", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token}` }, body: JSON.stringify({ email: u.email, days: d }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data as { error?: string }).error || "Алдаа гарлаа");
+      await loadUsers();
+    } catch (e) { setUerr((e as Error).message); }
+    finally { setUbusy(""); }
+  };
+  const delUser = async (u: U) => {
+    if (!window.confirm(`${u.email || u.id} хэрэглэгчийг бүр мөсөн устгах уу?`)) return;
+    setUbusy(u.id); setUerr("");
+    try { await callUsers({ action: "delete", id: u.id }); setUsers((x) => x.filter((y) => y.id !== u.id)); }
+    catch (e) { setUerr((e as Error).message); }
+    finally { setUbusy(""); }
+  };
+  const shownUsers = users.filter((u) => (u.email || "").toLowerCase().includes(uq.trim().toLowerCase()) && (uf === "all" || (uf === "vip" ? hasVip(u) : !hasVip(u))));
+
   // fill the form once the current settings are loaded
   useEffect(() => { if (auth.ready) { setPrice(String(auth.plan.amount)); setPlanDays(String(auth.plan.days)); setFree(auth.vipFree); setSkinPrice(String(auth.skinPrice)); } }, [auth.ready, auth.plan.amount, auth.plan.days, auth.vipFree, auth.skinPrice]);
 
@@ -59,6 +96,35 @@ export default function Admin({ auth }: { auth: AuthApi }) {
 
   return (
     <PageShell right={back}>
+      <section className={`${card} mx-auto mt-10 max-w-md`}>
+        <h1 className="mb-4 text-xl font-black">👥 Хэрэглэгчид ({users.length})</h1>
+        <input className={field} placeholder="Имэйл хайх…" value={uq} onChange={(e) => setUq(e.target.value)} />
+        <div className="mt-2 grid grid-cols-3 gap-2 text-sm font-extrabold">
+          {([["all", "Бүгд"], ["vip", "VIP эрхтэй"], ["free", "Эрхгүй"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setUf(k)} className={`rounded-xl border-2 px-2 py-2 ${uf === k ? "border-[#6d4bd8] bg-[#f0edf6]" : "border-[#d9d2e4] bg-white"}`}>{l}</button>
+          ))}
+        </div>
+        {uerr && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">{uerr}</p>}
+        <ul className="mt-3 max-h-96 space-y-2 overflow-auto text-xs">
+          {shownUsers.map((u) => (
+            <li key={u.id} className="rounded-xl border border-[#ded9e8] p-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-bold">{u.email || u.id}</span>
+                {u.is_admin && <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 font-extrabold text-amber-700">Админ</span>}
+                <span className={`whitespace-nowrap rounded-full px-2 py-0.5 font-extrabold ${hasVip(u) ? "bg-emerald-100 text-emerald-700" : "bg-[#f0edf6] text-[#777181]"}`}>{hasVip(u) ? `VIP · ${Math.ceil((Date.parse(u.premium_until as string) - Date.now()) / 86400000)}х` : "Эрхгүй"}</span>
+              </div>
+              <div className="mt-1 text-[#777181]">Бүртгүүлсэн: {new Date(u.created_at).toLocaleDateString("en-CA")} · Skin: {u.skin_credits}</div>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <button disabled={!!ubusy || !u.email} onClick={() => void setVip(u, Number(days) || auth.plan.days)} className="rounded-lg border-2 border-[#6d4bd8] py-1.5 font-extrabold text-[#6d4bd8] disabled:opacity-50">VIP олгох</button>
+                <button disabled={!!ubusy || !u.email || !hasVip(u)} onClick={() => void setVip(u, 0)} className="rounded-lg border-2 border-[#d9d2e4] py-1.5 font-extrabold disabled:opacity-40">Эрх цуцлах</button>
+                <button disabled={!!ubusy || u.is_admin || u.id === auth.user?.id} onClick={() => void delUser(u)} className="rounded-lg border-2 border-[#c83e60] py-1.5 font-extrabold text-[#c83e60] disabled:opacity-40">Устгах</button>
+              </div>
+            </li>
+          ))}
+          {!shownUsers.length && !uerr && <li className="text-center text-[#777181]">Хэрэглэгч олдсонгүй</li>}
+        </ul>
+      </section>
+
       <section className={`${card} mx-auto mt-10 max-w-md`}>
         <h1 className="mb-4 text-xl font-black">📊 Орлого</h1>
         {statsErr && <p className="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-600">{statsErr}</p>}
