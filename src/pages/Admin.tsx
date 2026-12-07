@@ -34,7 +34,8 @@ export default function Admin({ auth }: { auth: AuthApi }) {
 
   const callUsers = async (body: object) => {
     const res = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token}` }, body: JSON.stringify(body) });
-    const d = await res.json().catch(() => ({}));
+    const d = await res.json().catch(() => null);
+    if (!d) throw new Error(`API хариу өгсөнгүй (${res.status}) — api/admin/users.js push хийж deploy хийсэн эсэхээ шалга`);
     if (!res.ok) throw new Error((d as { error?: string }).error || "Алдаа гарлаа");
     return d as { users?: U[] };
   };
