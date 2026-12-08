@@ -20,22 +20,42 @@ export default function DownloadButton({
   className?: string;
 }) {
   const [busy, setBusy] = useState(false);
+  const [readyBlob, setReadyBlob] = useState<Blob | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function run() {
     if (locked) return;
     setBusy(true);
+    setError(null);
+    setReadyBlob(null);
     try {
       await waitForFonts();
       const { blob } = await generateShowcaseBlob(state, tpl, { fit, scale: 2, format: "png" });
-      downloadBlob(blob, exportFilename(state, "png"));
+      setReadyBlob(blob);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Зураг үүсгэхэд алдаа гарлаа.");
     } finally {
       setBusy(false);
     }
   }
 
+  async function save() {
+    if (!readyBlob) return;
+    try {
+      await downloadBlob(readyBlob, exportFilename(state, "png"));
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
+      setError("Хадгалж чадсангүй. Дахин оролдоно уу.");
+    }
+  }
+
   return (
-    <button className={`btn-gold ${className}`} onClick={run} disabled={busy || locked}>
-      {busy ? "Бэлдэж байна…" : "ТАТАЖ АВАХ"}
-    </button>
+    <div className={`space-y-2 ${className}`}>
+      <button className="btn-gold w-full" onClick={readyBlob ? save : run} disabled={busy || locked}>
+        {busy ? "Бэлдэж байна…" : readyBlob ? "ЗУРГИЙГ ХАДГАЛАХ" : "ТАТАЖ АВАХ"}
+      </button>
+      {readyBlob && <p className="text-xs text-center">Зураг бэлэн. iPhone дээр “Зургийг хадгалах” гэж сонгоно уу.</p>}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+    </div>
   );
 }

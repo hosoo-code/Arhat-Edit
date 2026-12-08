@@ -35,16 +35,30 @@ export async function generateShowcaseBlob(
   return { blob, ...size };
 }
 
-/** Triggers a direct device download; the object URL is revoked immediately. */
-export function downloadBlob(blob: Blob, filename: string) {
+/** Save generated images with an iOS share-sheet path and a normal browser download elsewhere. */
+export async function downloadBlob(blob: Blob, filename: string) {
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  if (isIOS && typeof navigator.share === "function") {
+    const file = new File([blob], filename, { type: blob.type || "image/png" });
+    if (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] })) {
+      // Must be called directly from the user's tap; iOS then offers “Save Image”.
+      await navigator.share({ files: [file], title: filename });
+      return;
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  // Keep the object URL alive long enough for mobile browsers to consume it.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function exportFilename(state: EditorState, format: ExportFormat) {

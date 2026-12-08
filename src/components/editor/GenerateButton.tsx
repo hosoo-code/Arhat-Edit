@@ -43,9 +43,14 @@ export default function GenerateButton({
     }
   }
 
-  function save() {
+  async function save() {
     if (!result) return;
-    downloadBlob(result.blob, exportFilename(state, format));
+    try {
+      await downloadBlob(result.blob, exportFilename(state, format));
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
+      setError("Хадгалж чадсангүй. Дахин оролдоно уу.");
+    }
   }
 
   return (
