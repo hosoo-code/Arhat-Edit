@@ -22,6 +22,9 @@ const compact = (arr: (string | null)[]) => {
   return [...filled, ...Array(arr.length - filled.length).fill(null)] as (string | null)[];
 };
 
+/** Profile / Favorite slots are positional (Recall thumbnails, name strip, hero card): never shift them. */
+const compactCat = (cat: Category, arr: (string | null)[]) => (cat === "profile" || cat === "favorite" ? arr : compact(arr));
+
 const cloneSlots = (s: Slots): Slots => ({
   profile: [...s.profile],
   collection: [...s.collection],
@@ -109,7 +112,7 @@ export function useEditor() {
           slots[c][i] = id && skins[id] ? id : null;
         }
       }
-      for (const c of CATEGORIES) slots[c] = compact(slots[c]);
+      for (const c of CATEGORIES) slots[c] = compactCat(c, slots[c]);
       // drop orphaned skins
       const used = new Set(Object.values(slots).flat());
       for (const id of Object.keys(skins)) {
@@ -186,7 +189,7 @@ export function useEditor() {
       const cur = ref.current;
       const id = cur.slots[s.cat][s.index];
       if (!id) return;
-      const slots = { ...cur.slots, [s.cat]: compact(cur.slots[s.cat].map((v, i) => (i === s.index ? null : v))) } as Slots;
+      const slots = { ...cur.slots, [s.cat]: compactCat(s.cat, cur.slots[s.cat].map((v, i) => (i === s.index ? null : v))) } as Slots;
       const skins = { ...cur.skins };
       dropSkin(skins, id);
       commit({ slots, skins });
@@ -216,7 +219,7 @@ export function useEditor() {
       if (free < 0) return null;
       const slots: Slots = cloneSlots(cur.slots);
       slots[from.cat][from.index] = null;
-      slots[from.cat] = compact(slots[from.cat]);
+      slots[from.cat] = compactCat(from.cat, slots[from.cat]);
       slots[to][free] = id;
       commit({ ...cur, slots });
       return { cat: to, index: free };

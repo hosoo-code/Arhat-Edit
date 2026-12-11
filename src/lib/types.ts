@@ -15,10 +15,11 @@ export const CATEGORY_LABEL: Record<Category, string> = {
 
 export const SLOT_COUNTS: Record<Category, number> = {
   // Upper limits only: the template shows the filled cards plus one "+ ADD" slot.
-  // each header section holds exactly one big photo
-  profile: 1,
+  // Profile: 0 = full-size artwork, 1-3 = Recall thumbnails, 4 = name strip (Canva overlays).
+  profile: 5,
   collection: 1,
-  favorite: 1,
+  // Favorite: 0 = full-size artwork, 1 = hero card overlay (Canva).
+  favorite: 2,
   skin: 300,
 };
 

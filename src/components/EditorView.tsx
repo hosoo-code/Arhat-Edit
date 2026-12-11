@@ -5,10 +5,10 @@ import type { NewSkin } from "../state/useEditor";
 import type { CropPlatform } from "../cv/types";
 import { FREE_MAX_ROW, FREE_MAX_SCALE, MAX_ROW, formatMNT } from "../lib/plans";
 import { CANVAS_W, computeLayout, drawTemplate, removeBadge, visibleCounts } from "../lib/template";
-import { CATEGORIES, CATEGORY_LABEL, SECTIONS, SLOT_COUNTS, type Category } from "../lib/types";
+import { CATEGORIES, CATEGORY_LABEL, SLOT_COUNTS, type Category } from "../lib/types";
 import type { EditorApi } from "../state/useEditor";
 import TemplatePicker from "./TemplatePicker";
-import { TEMPLATES } from "../lib/template";
+import { TEMPLATES, getTemplateMeta } from "../lib/template";
 
 interface Props {
   editor: EditorApi;
@@ -41,11 +41,13 @@ export default function EditorView({ editor, toast, account }: Props) {
   const [payBusy, setPayBusy] = useState(false);
   const [activeCategory, setActiveCategory] = useState<Category>("profile");
   const startSlot = useRef<number | null>(null);
+  const templateSections = getTemplateMeta(templateId).sections;
+  const activeSection = templateSections.find((sec) => sec.cat === activeCategory) ?? null;
   const [addOpen, setAddOpen] = useState(false);
   const autoRef = useRef<HTMLInputElement>(null);
   const [autoBusy, setAutoBusy] = useState<string | null>(null);
   const [cropPlatform, setCropPlatform] = useState<CropPlatform>("android");
-  const layout = computeLayout(rowSize, visibleCounts(slots, true), templateId);
+  const layout = computeLayout(rowSize, visibleCounts(slots, true, skins), templateId);
   const [skinOpen, setSkinOpen] = useState(false);
   const [skinQuery, setSkinQuery] = useState("");
   const [skinResults, setSkinResults] = useState<{ name: string; image: string }[]>([]);
@@ -121,7 +123,7 @@ export default function EditorView({ editor, toast, account }: Props) {
     const bounds = canvas.getBoundingClientRect();
     const x = ((e.clientX - bounds.left) / bounds.width) * CANVAS_W;
     const y = ((e.clientY - bounds.top) / bounds.height) * layout.height;
-    const hit = layout.slots.find((slot) => x >= slot.x && x <= slot.x + slot.w && y >= slot.y && y <= slot.y + slot.h);
+    const hit = [...layout.slots].reverse().find((slot) => x >= slot.x && x <= slot.x + slot.w && y >= slot.y && y <= slot.y + slot.h);
     if (!hit) {
       // Tapping a section (its title or empty area) opens the photo picker for that section.
       const section = layout.titles.find((t) => x >= t.x && x < t.x + t.w && (t.h === undefined || (y >= t.y && y < t.y + t.h)));
@@ -133,8 +135,9 @@ export default function EditorView({ editor, toast, account }: Props) {
     const hitId = slots[hit.cat][hit.index];
     // Lynx-style X control: tap the top-left badge on a filled skin to remove it immediately.
     const badge = removeBadge(hit.w);
-    const bs = hit.header ? Math.min(76, hit.w * 0.5) : badge;
-    const onBadge = x >= hit.x + hit.w - bs && y <= hit.y + bs;
+    const small = Math.min(hit.w, hit.h);
+    const bs = hit.header ? (small >= 32 ? Math.min(76, small * 0.5) : 0) : badge;
+    const onBadge = bs > 0 && x >= hit.x + hit.w - bs && y <= hit.y + bs;
     if (hitId && onBadge) {
       editor.removeAt(target);
       editor.setSelected(null);
@@ -162,6 +165,7 @@ export default function EditorView({ editor, toast, account }: Props) {
   const addFilesToCategory = async (category: Category, files: FileList | File[] | null) => {
     if (!files || !files.length) return;
     let accepted = Array.from(files).filter((file) => /image\/(png|jpeg|webp)/i.test(file.type));
+    
     if (SLOT_COUNTS[category] === 1) {
       // Profile / Collection / Favorite hold a single big photo: the new one replaces the old
       const file = accepted[accepted.length - 1];
@@ -237,7 +241,10 @@ export default function EditorView({ editor, toast, account }: Props) {
           items.push({ ...(await cropBitmapFixed(bmp, res.boxes[k])), source: `${shots[i].name}#${k + 1}` });
           await idle();
         }
-        const rep = editor.addSkins(items, "skin", false);
+        const available = items.length;
+        const batch = items.slice(0, available);
+        if (batch.length < items.length) full += items.length - batch.length;
+        const rep = batch.length ? editor.addSkins(batch, "skin", false) : { placed: 0, duplicates: 0, full: 0 };
         placed += rep.placed; dups += rep.duplicates; full += rep.full;
       } catch { failed++; }
       finally { bmp?.close(); }
@@ -270,7 +277,7 @@ export default function EditorView({ editor, toast, account }: Props) {
         img.src = skin.url;
       })));
       const out = document.createElement("canvas");
-      const exportLayout = computeLayout(rowSize, visibleCounts(slots, false), templateId);
+      const exportLayout = computeLayout(rowSize, visibleCounts(slots, false, skins), templateId);
       // Browsers limit canvas size, so step the scale down only if the result would be too large.
       const MAX_PIXELS = 36_000_000;
       const k = Math.min(vip ? scale : Math.min(scale, FREE_MAX_SCALE), Math.floor(Math.sqrt(MAX_PIXELS / (CANVAS_W * exportLayout.height)) * 100) / 100);
@@ -345,9 +352,44 @@ export default function EditorView({ editor, toast, account }: Props) {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-5">
-        <div className="grid grid-cols-3 gap-3">
-          {SECTIONS.map((category) => <button key={category} className={tabClass(category)} onClick={() => { editor.setSelected(null); openCategoryUpload(category); }}>{CATEGORY_LABEL[category]}</button>)}
+        {/* Section tabs come from the selected template: each template decides which sections and upload slots it has */}
+        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${templateSections.length}, minmax(0, 1fr))` }}>
+          {templateSections.map((sec) => (
+            <button
+              key={sec.cat}
+              className={tabClass(sec.cat)}
+              onClick={() => {
+                editor.setSelected(null);
+                if (sec.slots.length > 1) { setActiveCategory(sec.cat); return; } // pick a slot below
+                openCategoryUpload(sec.cat);
+              }}
+            >{sec.label}</button>
+          ))}
         </div>
+        {activeSection && activeSection.slots.length > 1 && (
+          <div className="mt-3 rounded-[20px] border border-[#ded9e8] bg-white p-3 shadow-sm">
+            {activeSection.hint && <div className="mb-2 text-xs font-semibold text-[#777181]">{activeSection.hint}</div>}
+            <div className="flex flex-wrap gap-2">
+              {activeSection.slots.map((sl) => {
+                const filled = !!slots[activeSection.cat][sl.index];
+                const isSel = !!selected && selected.cat === activeSection.cat && selected.index === sl.index;
+                return (
+                  <button
+                    key={sl.index}
+                    onClick={() => {
+                      if (filled) { editor.setSelected({ cat: activeSection.cat, index: sl.index }); return; }
+                      editor.setSelected(null);
+                      startSlot.current = sl.index;
+                      categoryFileRefs.current[activeSection.cat]?.click();
+                    }}
+                    className={`min-h-11 rounded-xl border-2 px-3 text-sm font-bold ${filled ? "border-[#12bd88] bg-[#e9fbf4] text-[#0c7a58]" : "border-dashed border-[#c9c2d8] bg-white text-[#514b5e]"} ${isSel ? "ring-2 ring-[#d52e58]" : ""}`}
+                  >{filled ? "✓ " : "+ "}{sl.label}</button>
+                );
+              })}
+            </div>
+            <div className="mt-2 text-[11px] text-[#777181]">Хоосон слот дээр дарж зураг нэмнэ · ✓ дээр дарж сонгоод солих/устгана</div>
+          </div>
+        )}
 
         <TemplatePicker value={templateId} onChange={(id) => { editor.setSelected(null); editor.setTemplateId(id); setRowSize(TEMPLATES.find((t) => t.id === id)?.defaultRowSize ?? 10); }} />
 
@@ -371,12 +413,14 @@ export default function EditorView({ editor, toast, account }: Props) {
           <button onClick={() => { if (confirm("Clear all Profile, Collection and Favorite photos?")) { editor.clearAll(); toast("All photos cleared"); } }} className="min-h-[62px] rounded-[22px] border-[3px] border-[#c83e60] bg-transparent px-3 text-[16px] font-extrabold text-[#c83e60]">Clear All</button>
         </div>
 
-        <div className="mt-5 flex items-center justify-between rounded-[20px] border border-[#ded9e8] bg-white px-4 py-3 shadow-sm">
-          <span className="text-sm font-semibold text-[#777181]">Row size</span>
-          <button aria-label="Decrease row size" onClick={() => setRowSize((v) => Math.max(5, v - 1))} disabled={rowSize <= 5} className="h-12 w-12 rounded-xl border-[3px] border-[#201d28] bg-white text-2xl font-bold disabled:opacity-35">−</button>
-          <span className="min-w-8 text-center text-xl font-extrabold tabular-nums">{rowSize}</span>
-          <button aria-label="Increase row size" onClick={() => { if (!vip && rowSize >= FREE_MAX_ROW) { toast(`Row size ${FREE_MAX_ROW}-аас дээш VIP 👑 эрх шаардлагатай`, "warn"); return; } setRowSize((v) => Math.min(MAX_ROW, v + 1)); }} disabled={rowSize >= MAX_ROW} className="h-12 w-12 rounded-xl border-[3px] border-[#201d28] bg-white text-2xl font-bold disabled:opacity-35">+</button>
-        </div>
+        { (
+          <div className="mt-5 flex items-center justify-between rounded-[20px] border border-[#ded9e8] bg-white px-4 py-3 shadow-sm">
+            <span className="text-sm font-semibold text-[#777181]">Row size</span>
+            <button aria-label="Decrease row size" onClick={() => setRowSize((v) => Math.max(5, v - 1))} disabled={rowSize <= 5} className="h-12 w-12 rounded-xl border-[3px] border-[#201d28] bg-white text-2xl font-bold disabled:opacity-35">−</button>
+            <span className="min-w-8 text-center text-xl font-extrabold tabular-nums">{rowSize}</span>
+            <button aria-label="Increase row size" onClick={() => { if (!vip && rowSize >= FREE_MAX_ROW) { toast(`Row size ${FREE_MAX_ROW}-аас дээш VIP 👑 эрх шаардлагатай`, "warn"); return; } setRowSize((v) => Math.min(MAX_ROW, v + 1)); }} disabled={rowSize >= MAX_ROW} className="h-12 w-12 rounded-xl border-[3px] border-[#201d28] bg-white text-2xl font-bold disabled:opacity-35">+</button>
+          </div>
+        )}
 
         <div className="mt-8 border-[3px] border-[#19171f] bg-[#f7f5ff] shadow-[8px_8px_0_#19171f]">
           <canvas ref={canvasRef} onClick={onCanvasTap} className="block h-auto w-full touch-manipulation" style={{ aspectRatio: `${CANVAS_W} / ${layout.height}` }} />
