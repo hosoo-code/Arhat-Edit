@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
-  "vars": { "SUPABASE_URL": "cat wrangler.jsonc" },
+  "vars": { "SUPABASE_URL": "https://eiuxucqgfcnpwbcvdddd.supabase.co" },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
