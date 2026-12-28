@@ -1,13 +1,11 @@
 import type { Category, Slots } from "./types";
 import { CANVAS_W, removeBadge, srcSize, type DrawOptions, type FitMode, type Layout, type SlotRect, type TemplateId, type View } from "./templates/common";
-import { computeClassicLayout, drawClassic } from "./templates/classic";
 import { computeCanvaLayout, drawCanva } from "./templates/canva";
 
 /* =========================================================================
    Template registry. Every template shares the same slots (profile / collection /
    favorite / skin) so switching template never loses the user's photos.
    Each template lives in its OWN file and shares no layout / drawing code:
-     - src/lib/templates/classic.ts  : header with 3 sections, skins below
      - src/lib/templates/canva.ts    : 120 Skin Canva layout (3000x3000 page)
      - src/lib/templates/common.ts   : only ids, types and the small remove (x) controls
    ========================================================================= */
@@ -22,12 +20,6 @@ export interface SectionDef { cat: Category; label: string; hint?: string; slots
 export interface TemplateMeta { id: TemplateId; name: string; tagline: string; preview?: string; defaultRowSize: number; sections: SectionDef[] }
 
 export const TEMPLATES: TemplateMeta[] = [
-  { id: "classic", name: "Classic", tagline: "Profile · Collection · Favorite дээд талд, skin доор", defaultRowSize: 10,
-    sections: [
-      { cat: "profile", label: "Profile", hint: "Дээд талд том зураг (нэг бүтэн зураг, хэмжээгээрээ)", slots: [{ index: 0, label: "Profile" }] },
-      { cat: "collection", label: "Collection", slots: [{ index: 0, label: "Collection" }] },
-      { cat: "favorite", label: "Favorite", slots: [{ index: 0, label: "Favorite" }] },
-    ] },
   { id: "canva-showcase", name: "Canva Layout", tagline: "120 Skin · Profile + Recall · Collection · Favorite (Canva дизайн 1:1)", preview: "/templates/canva-showcase.png", defaultRowSize: 20,
     sections: [
       { cat: "profile", label: "Profile", hint: "Profile зураг + 3 Recall + нэрний зурвас (ID таглана)", slots: [
@@ -38,7 +30,7 @@ export const TEMPLATES: TemplateMeta[] = [
     ] },
 ];
 export const getTemplateMeta = (id: TemplateId): TemplateMeta => TEMPLATES.find((t) => t.id === id) ?? TEMPLATES[0];
-export const DEFAULT_TEMPLATE_ID: TemplateId = "classic";
+export const DEFAULT_TEMPLATE_ID: TemplateId = "canva-showcase";
 export const isTemplateId = (v: unknown): v is TemplateId => TEMPLATES.some((t) => t.id === v);
 
 const HEADER_CATEGORIES: Category[] = ["profile", "collection", "favorite"];
@@ -66,7 +58,7 @@ export function visibleCounts(slots: Slots, showAdd: boolean, skins?: Record<str
 const EMPTY_VIEW: View = { filled: { profile: 0, collection: 0, favorite: 0, skin: 0 }, showAdd: true };
 
 export function computeLayout(rowSize = 10, view: View = EMPTY_VIEW, templateId: TemplateId = DEFAULT_TEMPLATE_ID): Layout {
-  return templateId === "canva-showcase" ? computeCanvaLayout(rowSize, view) : computeClassicLayout(rowSize, view);
+  return computeCanvaLayout(rowSize, view);
 }
 
 export function drawTemplate(ctx: CanvasRenderingContext2D, o: DrawOptions) {
@@ -80,6 +72,5 @@ export function drawTemplate(ctx: CanvasRenderingContext2D, o: DrawOptions) {
   }
   const L = computeLayout(o.rowSize ?? 10, visibleCounts(o.slots, !o.forExport, sizes), templateId);
   ctx.clearRect(0, 0, CANVAS_W, L.height);
-  if (templateId === "canva-showcase") drawCanva(ctx, L, o);
-  else drawClassic(ctx, L, o);
+  drawCanva(ctx, L, o);
 }

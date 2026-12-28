@@ -2,7 +2,7 @@ import type { Category, ProfileInfo, Slots } from "../types";
 
 /* Pieces shared by every template: ids, geometry types, the draw options and the small
    remove (x) controls. Nothing here is specific to one template's look or layout. */
-export type TemplateId = "classic" | "canva-showcase";
+export type TemplateId = "canva-showcase";
 export const CANVAS_W = 1080;
 
 export interface SlotRect { cat: Category; index: number; x: number; y: number; w: number; h: number; header?: boolean }
