@@ -4,7 +4,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "keep_vars": true,
-  "vars": { "SUPABASE_URL": "https://eiuxucqgfcnpwbcvdddd.supabase.co" },
+  "vars": { "ADMIN_EMAILS": "hosooacc662@gmail.com,mgltmka@gmail.com", "SUPABASE_URL": "https://eiuxucqgfcnpwbcvdddd.supabase.co" },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
