@@ -23,6 +23,11 @@ export default function PageShell({ children, right }: { children: ReactNode; ri
         </div>
       </header>
       <main className="mx-auto max-w-3xl px-4">{children}</main>
+      <footer id="contact" className={`${card} mx-auto mt-10 max-w-md text-center`}>
+        <h2 className="text-xl font-black">Холбоо барих</h2>
+        <a href="https://www.facebook.com/share/1D9VdATRYN/" target="_blank" rel="noreferrer" className="mt-4 block rounded-xl border-[3px] border-[#19171f] bg-[#1877f2] px-4 py-3 font-extrabold text-white">Facebook</a>
+        <a href="tel:99825448" className={`${primaryBtn} mt-3 block py-3`}>📞 99825448</a>
+      </footer>
     </div>
   );
 }
