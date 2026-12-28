@@ -11,7 +11,7 @@ export default async function handler(req, res) {
   try {
     const me = await getUser(req);
     const admins = (process.env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-    if (!me || !me.email || !admins.includes(me.email.toLowerCase())) return fail(res, 403, "Админ эрхгүй");
+    if (!me || !me.email || !admins.includes(me.email.toLowerCase())) return fail(res, 403, me ? "Админ биш: " + me.email : "Нэвтрэлт танигдсангүй");
 
     const b = req.body || {};
 
