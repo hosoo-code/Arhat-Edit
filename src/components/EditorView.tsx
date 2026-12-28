@@ -15,7 +15,7 @@ interface Props {
   toast: (msg: string, kind?: "ok" | "warn" | "err") => void;
   account?: {
     email: string; vip: boolean; daysLeft: number; free?: boolean; onSignOut: () => void;
-    /** pay-per-skin (free plan): 100₮ per skin, paid by QPay through Wire */
+    /** free plan: uses remaining skin credits; VIP is granted by an admin */
     token?: string | null; skinPrice: number; skinCredits: number; setSkinCredits: (n: number) => void;
   };
 }
@@ -315,17 +315,6 @@ export default function EditorView({ editor, toast, account }: Props) {
     finally { setSaving(false); }
   }, [skins, slots, info, fit, scale, toast, rowSize, vip, account, templateId]);
 
-  const payForSkins = async () => {
-    if (!payAsk || !account?.token) return;
-    setPayBusy(true);
-    try {
-      const res = await fetch("/api/wire/create", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.token}` }, body: JSON.stringify({ kind: "skins", skins: payAsk.missing }) });
-      const d = (await res.json().catch(() => ({}))) as { error?: string; url?: string };
-      if (!res.ok || !d.url) throw new Error(d.error || "Төлбөрийн нэхэмжлэл үүсгэж чадсангүй");
-      window.location.href = d.url;
-    } catch (e) { toast((e as Error).message, "err"); setPayBusy(false); }
-  };
-
   const tabClass = (category: Category) => `min-h-[58px] flex-1 rounded-[22px] border-[3px] border-[#19171f] bg-white px-2 text-[15px] font-extrabold text-[#24212b] shadow-[3px_4px_0_#19171f] active:translate-y-[2px] active:shadow-none ${activeCategory === category ? "ring-2 ring-[#c6a6ff]" : ""}`;
 
   return (
@@ -467,22 +456,16 @@ export default function EditorView({ editor, toast, account }: Props) {
             const paid = loadPaid();
             const unpaid = (slots.skin.filter(Boolean) as string[]).filter((id) => !paid.has(skins[id]?.hash || id)).length;
             const due = Math.max(0, unpaid - account.skinCredits);
-            return <p className="mt-1 text-center text-[11px] font-bold text-[#777181]">{unpaid === 0 ? "Төлөх skin алга · үнэгүй хадгална" : `${unpaid} skin × ${formatMNT(account.skinPrice)}${account.skinCredits ? ` · эрх ${account.skinCredits}` : ""} = ${formatMNT(due * account.skinPrice)}`} · VIP бол үнэгүй</p>;
+            return <p className="mt-1 text-center text-[11px] font-bold text-[#777181]">{due === 0 ? "Хадгалахад бэлэн" : "Skin-тэй зураг хадгалахад VIP эрх хэрэгтэй"}</p>;
           })()}
         </div>
       </div>
       {payAsk && account && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={() => !payBusy && setPayAsk(null)}>
           <div className="w-full max-w-sm rounded-[28px] border-[3px] border-[#19171f] bg-white p-5 text-[#201d28] shadow-[6px_6px_0_#19171f]" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-black">Skin-ийн төлбөр</h3>
-            <p className="mt-1 text-sm text-[#777181]">Энгийн эрхээр хадгалахад skin бүр {formatMNT(account.skinPrice)}. VIP 👑 эрхтэй бол үнэгүй.</p>
-            <div className="mt-4 space-y-1 rounded-2xl bg-[#f0edf6] p-3 text-sm font-bold">
-              <div className="flex justify-between"><span>Төлөх skin</span><span>{payAsk.missing}</span></div>
-              {account.skinCredits > 0 && <div className="flex justify-between text-[#777181]"><span>Үлдэгдэл эрх</span><span>{account.skinCredits}</span></div>}
-              <div className="flex justify-between border-t border-[#d9d2e4] pt-2 text-base font-black"><span>Нийт</span><span>{formatMNT(payAsk.missing * account.skinPrice)}</span></div>
-            </div>
-            <button onClick={() => void payForSkins()} disabled={payBusy} className="mt-4 min-h-12 w-full rounded-xl border-[3px] border-[#19171f] bg-[#12bd88] font-extrabold text-[#073d30] disabled:opacity-60">{payBusy ? "Түр хүлээнэ үү…" : "QPay-ээр төлөх"}</button>
-            <p className="mt-2 text-center text-xs text-[#777181]">Төлсний дараа энд буцаж ирээд “Save photo” дарна. Зураг чинь төхөөрөмж дээрээ хадгалагдсан хэвээр байна.</p>
+            <h3 className="text-lg font-black">VIP эрх хэрэгтэй</h3>
+            <p className="mt-1 text-sm text-[#777181]">Skin-тэй зураг хадгалахын тулд админаас VIP 👑 эрх авна уу.</p>
+            <a href="/payment" className="mt-4 block rounded-xl border-[3px] border-[#19171f] bg-[#12bd88] px-4 py-3 text-center font-extrabold text-[#073d30]">Дэлгэрэнгүй</a>
             <button onClick={() => setPayAsk(null)} disabled={payBusy} className="mt-2 min-h-11 w-full rounded-xl bg-[#f0edf6] font-bold">Болих</button>
           </div>
         </div>

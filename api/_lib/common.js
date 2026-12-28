@@ -35,7 +35,7 @@ export function requireOrigin(req, res) {
 }
 
 export function requireConfig() {
-  const missing = ["SUPABASE_SERVICE_ROLE_KEY", "WIRE_API_KEY"].filter((k) => !env[k]);
+  const missing = ["SUPABASE_SERVICE_ROLE_KEY"].filter((k) => !env[k]);
   if (!SB_URL()) missing.push("SUPABASE_URL");
   return missing.length ? "Серверийн тохиргоо дутуу: " + missing.join(", ") : null;
 }

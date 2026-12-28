@@ -4,9 +4,6 @@ import payments from "../api/admin/payments.js";
 import settings from "../api/admin/settings.js";
 import users from "../api/admin/users.js";
 import consume from "../api/skins/consume.js";
-import check from "../api/wire/check.js";
-import create from "../api/wire/create.js";
-import webhook from "../api/wire/webhook.js";
 
 const routes = {
   "/api/admin/grant": grant,
@@ -14,9 +11,6 @@ const routes = {
   "/api/admin/settings": settings,
   "/api/admin/users": users,
   "/api/skins/consume": consume,
-  "/api/wire/check": check,
-  "/api/wire/create": create,
-  "/api/wire/webhook": webhook,
 };
 
 export default {
