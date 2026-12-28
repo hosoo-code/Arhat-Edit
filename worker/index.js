@@ -16,6 +16,16 @@ const routes = {
 export default {
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/check") {
+      const e = process.env, k = e.SUPABASE_SERVICE_ROLE_KEY || "";
+      let type = k ? "unknown" : "MISSING";
+      if (k.startsWith("sb_secret_")) type = "secret (OK)";
+      if (k.startsWith("sb_publishable_")) type = "publishable (WRONG)";
+      try { type = "jwt " + JSON.parse(atob(k.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role; } catch {}
+      let db = "not tested";
+      try { db = (await fetch(e.SUPABASE_URL + "/rest/v1/profiles?select=id&limit=1", { headers: { apikey: k, Authorization: "Bearer " + k } })).status; } catch { db = "fetch failed"; }
+      return Response.json({ url: !!e.SUPABASE_URL, key: type, db, admins: (e.ADMIN_EMAILS || "").split(",").filter(Boolean).length });
+    }
     const handler = routes[url.pathname.replace(/\/$/, "")];
     if (!handler) return Response.json({ error: "Not found" }, { status: 404 });
 
